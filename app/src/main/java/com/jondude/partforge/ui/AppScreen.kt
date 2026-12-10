@@ -1,0 +1,374 @@
+package com.jondude.partforge.ui
+
+import android.view.ViewGroup
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.ViewSidebar
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.jondude.partforge.MainActivity
+import com.jondude.partforge.coach.Checks
+import com.jondude.partforge.core.FileActions
+import com.jondude.partforge.core.Prefs
+import com.jondude.partforge.engine.Bridge
+import com.jondude.partforge.engine.Engine
+import com.jondude.partforge.engine.EngineSpec
+import com.jondude.partforge.measure.MeasureScreen
+import com.jondude.partforge.update.Updater
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+
+/** The Kobra S1's build volume, in millimeters. */
+const val BED_MM = 250.0
+
+enum class PanelTab(val label: String) { COACH("Coach"), LEARN("Learn"), FILES("Files"), SETTINGS("Settings") }
+
+@Composable
+fun AppScreen(act: MainActivity) {
+    val engine by Engine.state.collectAsState()
+    var measuring by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(PanelTab.COACH) }
+
+    Surface(Modifier.fillMaxSize(), color = PF.bg) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            if (engine is Engine.State.Ready) {
+                Workspace(act, tab, onTab = { tab = it }, onMeasure = { measuring = true })
+            } else {
+                EngineSetup(act, engine)
+            }
+            if (measuring) {
+                MeasureScreen(act, onClose = { measuring = false }, onSent = { measuring = false; tab = PanelTab.COACH })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Unit, onMeasure: () -> Unit) {
+    val bridge by act.bridge.collectAsState()
+    val gone by act.rendererGone.collectAsState()
+    val crash by act.engineCrash.collectAsState()
+    val newFile by act.newFile.collectAsState()
+    val restored by act.restored.collectAsState()
+    var panelOpen by remember { mutableStateOf(Prefs.panelOpen) }
+    var exporting by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val ready by (bridge?.ready ?: act.rendererGone).collectAsState()
+    val isReady = bridge != null && ready
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(
+            enabled = isReady,
+            onSave = { saving = true },
+            onExport = { exporting = true },
+            onMeasure = onMeasure,
+            onPanel = { panelOpen = !panelOpen; Prefs.panelOpen = panelOpen }
+        )
+        UpdateBanner(act)
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                AndroidView(modifier = Modifier.fillMaxSize(), factory = {
+                    (act.container.parent as? ViewGroup)?.removeView(act.container)
+                    act.container
+                })
+                if (gone) {
+                    Overlay("The modeler stopped, most likely because the tablet ran short of memory. Reloading brings back your design as it was up to 15 seconds ago.") {
+                        Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
+                    }
+                } else if (crash != null) {
+                    Overlay("The modeler hit an error and stopped: $crash. Reloading brings back your design as it was up to 15 seconds ago.") {
+                        Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
+                    }
+                } else if (!isReady) {
+                    Overlay("Starting the modeler") { CircularProgressIndicator() }
+                }
+            }
+            AnimatedVisibility(panelOpen) {
+                Box(Modifier.width(400.dp).fillMaxHeight().background(PF.panel)) {
+                    SidePanel(act, bridge, tab, onTab, onMeasure)
+                }
+            }
+        }
+    }
+
+    restored?.let { name ->
+        AlertDialog(
+            onDismissRequest = { act.restored.value = null },
+            confirmButton = { TextButton(onClick = { act.restored.value = null }) { Text("OK") } },
+            title = { Text("Picked up where you left off") },
+            text = { Text("I reopened \"$name\" from the last time PartForge was running.") }
+        )
+    }
+    newFile?.let { f -> FileReadyDialog(act, f, onDismiss = { act.newFile.value = null }) }
+    if (exporting && bridge != null) ExportDialog(act, bridge!!, onDismiss = { exporting = false })
+    if (saving && bridge != null) SaveDialog(act, bridge!!, onDismiss = { saving = false })
+}
+
+@Composable
+private fun TopBar(enabled: Boolean, onSave: () -> Unit, onExport: () -> Unit, onMeasure: () -> Unit, onPanel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).background(PF.panel).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("PartForge", color = PF.text, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(start = 6.dp))
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onSave, enabled = enabled) {
+            Icon(Icons.Outlined.Save, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Save")
+        }
+        TextButton(onClick = onMeasure) {
+            Icon(Icons.Outlined.Straighten, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Measure")
+        }
+        Button(onClick = onExport, enabled = enabled) {
+            Icon(Icons.Outlined.Print, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Export for Kobra S1")
+        }
+        IconButton(onClick = onPanel) { Icon(Icons.Outlined.ViewSidebar, "Show or hide the side panel", tint = PF.text) }
+    }
+}
+
+@Composable
+private fun UpdateBanner(act: MainActivity) {
+    val rel by Updater.available.collectAsState()
+    val progress by Updater.progress.collectAsState()
+    val status by Updater.status.collectAsState()
+    val scope = rememberCoroutineScope()
+    val r = rel ?: return
+    Row(
+        Modifier.fillMaxWidth().background(PF.card).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            if (progress >= 0f) "Downloading ${r.tag}: ${(progress * 100).toInt()}%" else status.ifBlank { "PartForge ${r.tag} is ready to install." },
+            color = PF.text, modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = { scope.launch { Updater.downloadAndInstall(act, r) } }, enabled = progress < 0f) { Text("Update") }
+    }
+}
+
+@Composable
+private fun Overlay(text: String, action: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(PF.bg), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 420.dp).padding(24.dp)) {
+            Text(text, color = PF.text)
+            Spacer(Modifier.height(16.dp))
+            action()
+        }
+    }
+}
+
+@Composable
+private fun EngineSetup(act: MainActivity, s: Engine.State) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 520.dp).padding(32.dp)) {
+            Text("PartForge", color = PF.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "PartForge models with SolidCraft ${EngineSpec.VERSION}, a full CAD engine. It is a one-time " +
+                    "download of about ${EngineSpec.SIZE / 1_000_000} MB, and after that it works offline.",
+                color = PF.dim
+            )
+            Spacer(Modifier.height(24.dp))
+            when (s) {
+                is Engine.State.Downloading -> {
+                    val f = if (s.total > 0) s.done.toFloat() / s.total else 0f
+                    Text("Downloading: ${s.done / 1_000_000} of ${s.total / 1_000_000} MB", color = PF.text)
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                }
+                Engine.State.Verifying -> { Text("Checking the download", color = PF.text); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                is Engine.State.Unpacking -> { Text("Unpacking: ${s.files} files", color = PF.text); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                is Engine.State.Failed -> {
+                    Text("The download didn't finish: ${s.message}", color = PF.bad)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { act.installEngine() }) { Text("Try again") }
+                    Text("It picks up where it stopped.", color = PF.dim, modifier = Modifier.padding(top = 6.dp))
+                }
+                else -> Button(onClick = { act.installEngine() }) { Text("Download the modeler") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileReadyDialog(act: MainActivity, f: File, onDismiss: () -> Unit) {
+    var msg by remember(f) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${f.name} is ready") },
+        text = {
+            Column {
+                Text("${String.format(Locale.US, "%.1f", f.length() / 1_000_000.0)} MB. Open it in Anycubic Slicer Next to slice it for your Kobra S1, or save a copy to Downloads.", color = PF.dim)
+                if (msg.isNotBlank()) Text(msg, color = PF.text, modifier = Modifier.padding(top = 10.dp))
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { msg = if (FileActions.saveToDownloads(act, f)) "Saved to Downloads, in the PartForge folder." else "That copy didn't save." }) { Text("Save to Downloads") }
+                TextButton(onClick = { FileActions.share(act, f) }) { Text("Share") }
+                Button(onClick = { if (!FileActions.open(act, f)) msg = "No app on this tablet opens ${f.extension.uppercase()} files. Install Anycubic Slicer Next, or use Share or Save to Downloads." }) { Text("Open in slicer") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+/** The overall size of every body in the design, or null when there is none. */
+fun designSize(inspect: JSONObject): List<Double>? {
+    val bodies = inspect.optJSONArray("bodies") ?: return null
+    if (bodies.length() == 0) return null
+    val lo = DoubleArray(3) { Double.MAX_VALUE }
+    val hi = DoubleArray(3) { -Double.MAX_VALUE }
+    for (i in 0 until bodies.length()) {
+        val bb = bodies.optJSONObject(i)?.optJSONObject("bbox") ?: continue
+        val mn = bb.optJSONArray("min") ?: continue
+        val mx = bb.optJSONArray("max") ?: continue
+        for (k in 0..2) { lo[k] = minOf(lo[k], mn.optDouble(k)); hi[k] = maxOf(hi[k], mx.optDouble(k)) }
+    }
+    if (lo[0] == Double.MAX_VALUE) return null
+    return (0..2).map { hi[it] - lo[it] }
+}
+
+@Composable
+private fun ExportDialog(act: MainActivity, bridge: Bridge, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(Prefs.lastDesign.ifBlank { "part" }) }
+    var stl by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf<List<Double>?>(null) }
+    var looked by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        size = runCatching { designSize(bridge.inspect(false)) }.getOrNull()
+        looked = true
+    }
+    val tooBig = size?.any { it > BED_MM } == true
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Export for the Kobra S1") },
+        text = {
+            Column {
+                when {
+                    !looked -> Text("Measuring the part", color = PF.dim)
+                    size == null -> Text("There's no solid to export yet. Make a body first.", color = PF.bad)
+                    else -> Text(
+                        "Size ${size!!.joinToString(" × ") { Checks.fmt(it) }} mm. " +
+                            if (tooBig) "That's bigger than the Kobra S1's 250 mm bed, so the slicer won't fit it in one piece." else "It fits the Kobra S1's 250 mm bed.",
+                        color = if (tooBig) PF.orange else PF.dim
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("File name") }, singleLine = true)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !stl, onClick = { stl = false }, label = { Text("3MF (best for Anycubic Slicer)") })
+                    FilterChip(selected = stl, onClick = { stl = true }, label = { Text("STL") })
+                }
+                if (error.isNotBlank()) Text(error, color = PF.bad, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && size != null && name.isNotBlank(), onClick = {
+                busy = true; error = ""
+                scope.launch {
+                    val cmd = if (stl) "file.export_stl" else "file.export_3mf"
+                    val path = "/downloads/" + com.jondude.partforge.coach.Policy.exportName(name, cmd)
+                    try {
+                        bridge.execute(cmd, JSONObject().put("path", path).put("quality", "fine"))
+                        Prefs.lastDesign = name.trim()
+                        onDismiss()
+                    } catch (e: Exception) {
+                        error = e.message ?: "The export didn't work."
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(if (busy) "Exporting" else "Export") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun SaveDialog(act: MainActivity, bridge: Bridge, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(Prefs.lastDesign) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Save design") },
+        text = {
+            Column {
+                Text("Saved designs live in Files, and you can reopen and keep editing them.", color = PF.dim)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                if (error.isNotBlank()) Text(error, color = PF.bad, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && name.isNotBlank(), onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        saveDesign(act, bridge, name.trim())
+                        onDismiss()
+                    } catch (e: Exception) {
+                        error = e.message ?: "The design didn't save."
+                    } finally { busy = false }
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } }
+    )
+}
+
+/** Saves the design on screen under [name] in the app's design library. */
+suspend fun saveDesign(act: MainActivity, bridge: Bridge, name: String) {
+    val doc = bridge.request("document.export") as? JSONObject ?: throw IllegalStateException("The modeler didn't hand over the design.")
+    val text = doc.optString("text")
+    if (text.isBlank()) throw IllegalStateException("The modeler handed over an empty design.")
+    act.designs.save(name, text)
+    Prefs.lastDesign = name
+}

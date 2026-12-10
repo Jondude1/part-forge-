@@ -1,0 +1,168 @@
+package com.jondude.partforge
+
+import com.jondude.partforge.coach.Checks
+import com.jondude.partforge.coach.Lessons
+import com.jondude.partforge.coach.Mode
+import com.jondude.partforge.coach.Policy
+import com.jondude.partforge.coach.Protocol
+import com.jondude.partforge.core.Versions
+import com.jondude.partforge.engine.EngineFiles
+import com.jondude.partforge.measure.Homography
+import com.jondude.partforge.measure.Reference
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class LogicTest {
+
+    @Test fun versions() {
+        assertEquals(42, Versions.tagNumber("v1.0.42"))
+        assertTrue(Versions.isNewer("v1.0.43", 42))
+        assertFalse(Versions.isNewer("v1.0.42", 42))
+        assertEquals(-1, Versions.tagNumber("latest"))
+    }
+
+    private fun zip(vararg entries: Pair<String, String>): ByteArray {
+        val bos = ByteArrayOutputStream()
+        ZipOutputStream(bos).use { z ->
+            for ((name, body) in entries) {
+                z.putNextEntry(ZipEntry(name))
+                z.write(body.toByteArray())
+                z.closeEntry()
+            }
+        }
+        return bos.toByteArray()
+    }
+
+    @Test fun unzipStripsTopFolderAndRefusesEscapes() {
+        val dir = Files.createTempDirectory("pf").toFile()
+        val dest = File(dir, "engine")
+        val n = EngineFiles.unzip(ByteArrayInputStream(zip(
+            "top/index.html" to "<html>",
+            "top/fonts/a.ttf" to "font",
+            "top/../evil.txt" to "x",
+            "other/readme.txt" to "skip",
+            "top//abs" to "x"
+        )), dest, "top/")
+        assertEquals(2, n)
+        assertTrue(File(dest, "index.html").isFile)
+        assertTrue(File(dest, "fonts/a.ttf").isFile)
+        assertFalse(File(dir, "evil.txt").exists())
+        assertNull(EngineFiles.resolve(dest, "../engine/index.html"))
+        assertNotNull(EngineFiles.resolve(dest, "/index.html?webgl"))
+        assertNotNull(EngineFiles.resolve(dest, ""))
+        assertNull(EngineFiles.resolve(dest, "fonts"))
+        assertEquals("application/wasm", EngineFiles.mimeOf("x_bg.wasm"))
+        assertEquals("text/javascript", EngineFiles.mimeOf("a.js"))
+        dir.deleteRecursively()
+    }
+
+    @Test fun sha256OfKnownBytes() {
+        val f = File.createTempFile("pftest", ".txt")
+        f.writeText("abc")
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", EngineFiles.sha256(f))
+        f.delete()
+    }
+
+    @Test fun protocolParsesActionsAndKeepsText() {
+        val p = Protocol.parse("""
+            Let's make the base first.
+            ACTION run {"cmd":"solid.box","params":{"length":40,"width":25,"height":10}}
+            - ACTION inspect {}
+            ```
+            ACTION look
+            ```
+            ACTION run {broken
+            ACTION fly {}
+            That's it.
+        """.trimIndent())
+        assertEquals("Let's make the base first.\nThat's it.", p.text)
+        assertEquals(listOf("run", "inspect", "look"), p.actions.map { it.tool })
+        assertEquals("solid.box", p.actions[0].args.getString("cmd"))
+        assertEquals(2, p.bad.size)
+    }
+
+    @Test fun policyKeepsTeachModeHandsOff() {
+        val box = JSONObject().put("length", 10)
+        assertTrue(Policy.check("solid.box", box, Mode.TEACH) is Policy.Verdict.Deny)
+        assertTrue(Policy.check("view.fit", JSONObject(), Mode.TEACH) is Policy.Verdict.Allow)
+        assertTrue(Policy.check("select.set", JSONObject(), Mode.TEACH) is Policy.Verdict.Allow)
+        val ok = Policy.check("solid.box", box, Mode.BUILD) as Policy.Verdict.Allow
+        assertTrue(ok.modeling)
+        assertTrue(Policy.check("file.open_in_easyprint", JSONObject(), Mode.BUILD) is Policy.Verdict.Deny)
+        assertTrue(Policy.check("plugin.install", JSONObject(), Mode.BUILD) is Policy.Verdict.Deny)
+        assertTrue(Policy.check("file.trash", JSONObject(), Mode.BUILD) is Policy.Verdict.Deny)
+        assertTrue(Policy.check("document.close", JSONObject(), Mode.BUILD) is Policy.Verdict.Deny)
+        assertTrue(Policy.check("not a command", JSONObject(), Mode.BUILD) is Policy.Verdict.Deny)
+    }
+
+    @Test fun policyKeepsExportsInsideTheApp() {
+        val v = Policy.check("file.export_3mf", JSONObject().put("path", "/home/x/../../etc/Bracket v2.3mf"), Mode.SHOW) as Policy.Verdict.Allow
+        assertEquals("/downloads/Bracket v2.3mf", v.params.getString("path"))
+        assertFalse(v.modeling)
+        assertEquals("part.stl", Policy.exportName("", "file.export_stl"))
+        assertEquals("knob.3mf", Policy.exportName("knob", "file.export", "3mf-tagged"))
+        assertEquals("abc.step", Policy.exportName("a<b>c.stl", "file.export_step"))
+    }
+
+    private val inspect = JSONObject("""
+        {"name":"Untitled","units":"mm","undo":6,
+         "bodies":[{"name":"Body1","closed":true,"faces":11,"volume_mm3":3952,
+            "bbox":{"min":[0,0,0],"max":[40,25,10]}}],
+         "sketches":[{"id":1,"name":"Sketch1","curves":4,"profiles":1,"dof":0,"status":"solved"}],
+         "params":[{"name":"Width","expression":"40 mm","value":40}],
+         "timeline":[{"id":1,"name":"Sketch1","type":"Sketch","error":null},
+                     {"id":2,"name":"Extrude1","type":"ExtrudeFeature","error":null},
+                     {"id":3,"name":"Shell1","type":"ShellFeature","error":null}],
+         "selection":[]}
+    """.trimIndent())
+
+    @Test fun checksPassAndExplainMisses() {
+        val ok = Checks.run(JSONObject("""{"bodies":1,"size":[10,40,25],"sketch_defined":true,"params":["width"],"features":{"ShellFeature":1}}"""), inspect)
+        assertTrue(ok.summary(), ok.passed)
+        val bad = Checks.run(JSONObject("""{"size":[40,25,12],"features":{"FilletFeature":1}}"""), inspect)
+        assertFalse(bad.passed)
+        assertTrue(bad.summary().contains("yours is 40 × 25 × 10"))
+        assertTrue(bad.summary().contains("fillet"))
+        assertTrue(Checks.describe(inspect).contains("Shell1"))
+    }
+
+    @Test fun checksSeeHistoryErrors() {
+        val broken = JSONObject(inspect.toString())
+        broken.getJSONArray("timeline").getJSONObject(2).put("error", "no face")
+        assertFalse(Checks.run(JSONObject("{}"), broken).passed)
+    }
+
+    @Test fun everyLessonCheckIsValid() {
+        val ids = Lessons.all.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+        for (l in Lessons.all) for (s in l.steps) s.spec()
+    }
+
+    @Test fun homographyMeasuresThroughPerspective() {
+        // A card photographed at an angle: its corners land on a trapezoid in the image.
+        val img = listOf(100.0 to 100.0, 500.0 to 120.0, 480.0 to 400.0, 120.0 to 380.0)
+        val card = Reference.CARD.corners(landscape = true)
+        val h = Homography.fromPoints(img, card)!!
+        for (i in 0 until 4) {
+            val (x, y) = h.map(img[i].first, img[i].second)
+            assertEquals(card[i].first, x, 1e-6)
+            assertEquals(card[i].second, y, 1e-6)
+        }
+        assertEquals(85.60, h.distance(img[0], img[1]), 1e-6)
+        assertNull(Homography.fromPoints(listOf(0.0 to 0.0, 1.0 to 1.0, 2.0 to 2.0, 3.0 to 3.0), card))
+        val c = Homography.circle(1.0 to 0.0, 0.0 to 1.0, -1.0 to 0.0)!!
+        assertEquals(1.0, c.third, 1e-9)
+        assertNull(Homography.circle(0.0 to 0.0, 1.0 to 1.0, 2.0 to 2.0))
+    }
+}

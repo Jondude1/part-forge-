@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PartForge" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/pf_background</item>
+        <item name="android:statusBarColor">@color/pf_background</item>
+        <item name="android:navigationBarColor">@color/pf_background</item>
+    </style>
+</resources>

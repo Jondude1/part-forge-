@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#14171c;color:#9aa4b2;font:16px sans-serif;display:flex;align-items:center;justify-content:center}</style>
+</head>
+<body>
+<div>Starting the modeler…</div>
+<script>
+// Picks how SolidCraft draws: WebGPU when this tablet's WebView offers a working adapter, else WebGL2.
+(async () => {
+  const pref = new URLSearchParams(location.search).get('r') || 'auto';
+  let webgpu = pref === 'webgpu';
+  if (pref === 'auto' && navigator.gpu) {
+    try { webgpu = !!(await navigator.gpu.requestAdapter()); } catch (e) { webgpu = false; }
+  }
+  try { window.PFNative && PFNative.postMessage(JSON.stringify({ t: 'renderer', webgpu })); } catch (e) {}
+  location.replace('/engine/index.html' + (webgpu ? '' : '?webgl'));
+})();
+</script>
+</body>
+</html>

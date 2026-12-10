@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Nexus is reached over Tailscale at a plain-HTTP address (a MagicDNS name or a 100.x address)
+  that Jon can change in Settings, so cleartext is allowed. GitHub and Anthropic are HTTPS anyway.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
