@@ -396,9 +396,20 @@ private fun TabletSettings(act: MainActivity) {
     var twist by remember { mutableStateOf(Prefs.twistTurns) }
     var pen by remember { mutableStateOf(TabletSetup.penButton(Prefs.penButton)) }
     val rail by act.toolRail.collectAsState()
+    var draw by remember { mutableStateOf(Prefs.penDraw) }
+    val signals by act.penSignals.collectAsState()
+    val lastShape by act.lastPenShape.collectAsState()
     fun applyNow() = scope.launch { act.applyTablet() }
 
     SectionTitle("Pen and touch")
+    SettingSwitch(
+        "Draw with the S Pen",
+        if (draw) "Draw a line, a box shape or a circle on a flat face or on empty space, and it becomes an exact sketch shape. " +
+            "Tap with the pen to pick. While a tool is running, the pen works the tool instead."
+        else "The S Pen picks and works tools like a mouse; shapes are drawn with the Sketch tools.",
+        draw
+    ) { draw = it; Prefs.penDraw = it; applyNow() }
+    if (lastShape != null) Text("Last shape the pen drew: $lastShape", color = PF.dim, fontSize = 12.sp)
     SettingSwitch(
         "S Pen draws, fingers move the view",
         if (pencil) "One finger turns the view, two fingers slide it, pinch zooms. A finger tap clicks, and a resting palm is ignored."
@@ -430,6 +441,16 @@ private fun TabletSettings(act: MainActivity) {
             "Turn them on, or change the gestures, in your tablet's Settings under Advanced features, S Pen, Air actions, PartForge.",
         color = PF.dim, fontSize = 12.sp
     )
+    Text("S Pen signals PartForge received", color = PF.text, modifier = Modifier.padding(top = 10.dp))
+    if (signals.isEmpty()) {
+        Text(
+            "None yet. Hold the S Pen's button and swipe it left in the air. If nothing shows up here, the tablet didn't send it: " +
+                "check that PartForge is listed and switched on under Air actions. The S Pen must be one that connects by Bluetooth.",
+            color = PF.dim, fontSize = 12.sp
+        )
+    } else {
+        signals.forEach { Text(it, color = PF.dim, fontSize = 12.sp) }
+    }
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { act.showGestures.value = true }) { Text("Show the gestures") }
         OutlinedButton(onClick = { act.showWelcome.value = true }) { Text("Show the welcome") }

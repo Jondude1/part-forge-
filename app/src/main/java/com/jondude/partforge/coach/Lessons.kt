@@ -22,8 +22,8 @@ object Lessons {
             Step("Undo is your friend", "Every change can be undone with Undo on the tool rail, and brought back with Redo. With Air Actions on, wave the S Pen left to undo. Nothing you try here can break anything.")
         ), freshStart = true),
         Lesson("sketch", "Your first sketch", "Every solid part starts as a flat drawing. A good sketch has exact sizes, so the part does too.", listOf(
-            Step("Start a sketch on the floor", "Tap Sketch on the tool rail at the left, then tap the flat XY plane (the floor). The view turns to look straight down at it.", """{"features":{"Sketch":1}}"""),
-            Step("Draw a rectangle", "Tap Rectangle on the tool rail. Tap one corner on the origin dot, then tap the opposite corner anywhere. Size doesn't matter yet. $SEARCH"),
+            Step("Start a sketch on the floor", "Tap Fit on the tool rail so you see the whole floor grid. Then, with the S Pen, draw a box shape on the empty floor, starting near the origin dot, as you would on paper. A sketch starts by itself and your stroke becomes an exact rectangle. (Without a pen: tap Sketch on the rail, then tap the floor.)", """{"features":{"Sketch":1}}"""),
+            Step("Draw a rectangle", "If you drew one with the pen, it's already there: its size shows for a moment beside it. Otherwise tap Rectangle on the tool rail, tap one corner on the origin dot, then the opposite corner. Size doesn't matter yet. $SEARCH"),
             Step("Give it exact sizes", "Tap Size on the tool rail. Tap the bottom line and type 40, then tap a side line and type 25. Once the sketch is fully defined (no degrees of freedom left), nothing in it can move by accident.", """{"sketch_defined":true}"""),
             Step("Finish the sketch", "Tap Finish on the tool rail. Your rectangle is now ready to become a solid.")
         ), freshStart = true),

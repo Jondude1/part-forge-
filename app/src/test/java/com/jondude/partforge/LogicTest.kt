@@ -210,6 +210,12 @@ class LogicTest {
         assertEquals("orbit", TabletSetup.prefs(TabletSetup.Options(penButton = TabletSetup.PenButton.ORBIT)).getJSONObject("pen_buttons").getString("barrel"))
         assertEquals(TabletSetup.PenButton.MENU, TabletSetup.penButton("nonsense"))
         assertEquals(1.0, TabletSetup.size(0.5), 1e-9)
+        // The pen layer's settings script is guarded, so it is harmless before pen.js has loaded.
+        val script = TabletSetup.penScript(false, 1.27)
+        assertTrue(script.startsWith("window.__pfPen && window.__pfPen.set({"))
+        val args = org.json.JSONObject(script.substringAfter("set(").substringBeforeLast(");"))
+        assertFalse(args.getBoolean("enabled"))
+        assertEquals(1.3, args.getDouble("scale"), 1e-9)
         // Every rail tool has a distinct SolidCraft command.
         assertEquals(TabletSetup.TOOLS.size, TabletSetup.TOOLS.map { it.id }.toSet().size)
     }

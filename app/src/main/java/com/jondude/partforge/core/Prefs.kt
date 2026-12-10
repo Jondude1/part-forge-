@@ -37,6 +37,8 @@ object Prefs {
     var uiScale: Float get() = sp.getFloat("uiScale", com.jondude.partforge.engine.TabletSetup.DEFAULT_SIZE.toFloat()); set(v) = sp.edit().putFloat("uiScale", v).apply()
     var twistTurns: Boolean get() = sp.getBoolean("twistTurns", false); set(v) = sp.edit().putBoolean("twistTurns", v).apply()
     var penButton: String get() = s("penButton", "MENU"); set(v) = put("penButton", v)
+    /** The S Pen draws sketch shapes straight onto the part (assets/pf/pen.js). */
+    var penDraw: Boolean get() = sp.getBoolean("penDraw", true); set(v) = sp.edit().putBoolean("penDraw", v).apply()
     var toolRail: Boolean get() = sp.getBoolean("toolRail", true); set(v) = sp.edit().putBoolean("toolRail", v).apply()
     var welcomed: Boolean get() = sp.getBoolean("welcomed", false); set(v) = sp.edit().putBoolean("welcomed", v).apply()
     var gesturesSeen: Boolean get() = sp.getBoolean("gesturesSeen", false); set(v) = sp.edit().putBoolean("gesturesSeen", v).apply()

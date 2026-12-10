@@ -30,6 +30,13 @@ object TabletSetup {
 
     fun size(scale: Double): Double = SIZES.minByOrNull { kotlin.math.abs(it.first - scale) }!!.first
 
+    /**
+     * The script that tells the page's pen layer (assets/pf/pen.js) whether the S Pen draws shapes
+     * and how large the modeler's points are. Harmless before the layer has loaded.
+     */
+    fun penScript(enabled: Boolean, uiScale: Double): String =
+        "window.__pfPen && window.__pfPen.set(" + JSONObject().put("enabled", enabled).put("scale", size(uiScale)) + ");"
+
     /** The ui.prefs request that applies [o]. */
     fun prefs(o: Options): JSONObject {
         val barrel: Any = when (o.penButton) {

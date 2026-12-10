@@ -20,6 +20,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+      - name: Pen drawing tests
+        run: node app/src/test/js/pen.test.js
       - name: Unit tests
         run: gradle testReleaseUnitTest --no-daemon --stacktrace
       - name: Lint

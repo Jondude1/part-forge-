@@ -33,6 +33,9 @@ class Bridge(private val web: WebView, private val exportDir: File) {
     private class Incoming(val name: String, val size: Long, val part: File, val out: FileOutputStream, var written: Long = 0)
     private val incoming = HashMap<Int, Incoming>()
 
+    /** What the S Pen just drew (assets/pf/pen.js): label, command, params, or error. */
+    val pen = MutableSharedFlow<JSONObject>(extraBufferCapacity = 8)
+
     /** Every message from host.js, on the main thread. */
     fun onMessage(raw: String) {
         val m = try { JSONObject(raw) } catch (e: Exception) { return }
@@ -40,6 +43,10 @@ class Bridge(private val web: WebView, private val exportDir: File) {
             "ready" -> { crashed.value = null; ready.value = true; Diag.line("ready after ${m.optLong("ms") / 1000} s") }
             "renderer" -> { usedWebGpu.value = m.optBoolean("webgpu"); Diag.line(if (m.optBoolean("webgpu")) "drawing with WebGPU" else "drawing with WebGL") }
             "log" -> Diag.line("page: " + m.optString("msg"))
+            "pen" -> {
+                Diag.line("pen drew: " + m.optString("label").ifBlank { m.optString("what") } + m.optString("error").let { if (it.isBlank()) "" else " (failed: $it)" })
+                pen.tryEmit(m)
+            }
             "crash" -> {
                 Diag.line("crash: " + m.optString("msg"))
                 crashed.value = m.optString("msg").ifBlank { "the engine stopped" }

@@ -136,7 +136,8 @@ class MainActivity : ComponentActivity() {
         w.isFocusable = true
         w.isFocusableInTouchMode = true
 
-        val hostJs = assets.open("pf/host.js").bufferedReader().use { it.readText() }
+        // host.js bridges to Android; pen.js lets the S Pen draw sketch shapes on the part.
+        val hostJs = listOf("pf/host.js", "pf/pen.js").joinToString("\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(w, "PFNative", setOf(EngineServer.ORIGIN)) { _, message, _, _, _ ->
                 message.data?.let { b.onMessage(it) }
@@ -243,6 +244,16 @@ class MainActivity : ComponentActivity() {
             b.files.collect { f -> newFile.value = f }
         }
         bridgeJobs += lifecycleScope.launch {
+            b.pen.collect { m ->
+                val error = m.optString("error")
+                if (error.isNotBlank()) toolError.value = "The pen's ${m.optString("what")}: $error"
+                else {
+                    notice.value = m.optString("label")
+                    lastPenShape.value = m.optString("label")
+                }
+            }
+        }
+        bridgeJobs += lifecycleScope.launch {
             b.crashed.collect { msg ->
                 // A crash before the engine ever started with WebGPU: fall back to WebGL from now on.
                 if (msg == null) return@collect
@@ -292,6 +303,7 @@ class MainActivity : ComponentActivity() {
         runCatching { b.request("ui.prefs", TabletSetup.prefs(Prefs.tablet)) }
             .onSuccess { Diag.line("tablet controls set") }
             .onFailure { Diag.line("tablet controls not set: ${it.message}") }
+        web?.evaluateJavascript(TabletSetup.penScript(Prefs.penDraw, Prefs.uiScale.toDouble()), null)
     }
 
     /** Runs one of the tool rail's tools. */
@@ -330,6 +342,7 @@ class MainActivity : ComponentActivity() {
     // override restricted; overriding the platform Activity method is ordinary and supported.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) notePenSignal(event)
         val a = PenActions.match(event.keyCode, event.isShiftPressed)
         if (a != null && bridge.value?.ready?.value == true) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) lifecycleScope.launch { runPenAction(a) }
@@ -345,6 +358,25 @@ class MainActivity : ComponentActivity() {
         }
         data.add(KeyboardShortcutGroup(getString(R.string.app_name), items))
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
+    }
+
+    /**
+     * The last few keys the tablet sent PartForge, newest first, shown in Settings so a missing
+     * S Pen Air Action is easy to spot: if waving the pen adds nothing here, the tablet never sent it.
+     */
+    val penSignals = MutableStateFlow<List<String>>(emptyList())
+    /** The last shape the S Pen drew, for Settings. */
+    val lastPenShape = MutableStateFlow<String?>(null)
+
+    private fun notePenSignal(event: KeyEvent) {
+        val name = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+        val key = (if (event.isShiftPressed) "Shift+" else "") + name
+        val action = PenActions.match(event.keyCode, event.isShiftPressed)?.label
+        val from = event.device?.name?.takeIf { it.isNotBlank() } ?: "unknown source"
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        val line = "$time  $key from $from" + (action?.let { " → $it" } ?: "")
+        Diag.line("key: $line")
+        penSignals.value = (listOf(line) + penSignals.value).take(8)
     }
 
     /** A short note of what an S Pen action just did, shown for a moment. */
