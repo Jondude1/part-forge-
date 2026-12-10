@@ -183,7 +183,7 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
                         Bubble(msg, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) { act.notice.value = null }
                     }
                     if (narrow) {
-                        AnimatedVisibility(panelOpen, Modifier.align(Alignment.CenterEnd)) {
+                        androidx.compose.animation.AnimatedVisibility(visible = panelOpen, modifier = Modifier.align(Alignment.CenterEnd)) {
                             Surface(color = PF.panel, shadowElevation = 12.dp, modifier = Modifier.width(panelWidth).fillMaxHeight()) {
                                 SidePanel(act, bridge, tab, onTab, onMeasure)
                             }
