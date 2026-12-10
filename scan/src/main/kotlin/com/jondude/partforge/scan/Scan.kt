@@ -68,8 +68,11 @@ object Scan {
         val warnings: List<String>,
     )
 
+    /** The most triangles a built part has. */
+    const val MAX_TRIANGLES = 8000
+
     /** Builds the part from [views]. [progress] gets a fraction from 0 to 1. */
-    fun build(views: List<View>, progress: (Double) -> Unit = {}): Result {
+    fun build(views: List<View>, progress: (Double) -> Unit = {}, maxTriangles: Int = MAX_TRIANGLES): Result {
         require(views.isNotEmpty() && views[0].rest == Rest.TOP) { "the first photo must show the top" }
         val warnings = ArrayList<String>()
         for (v in views) {
@@ -132,6 +135,7 @@ object Scan {
         val fine = Grid(lo, hi, max(0.25, span / 180))
         val field = fine.field(views, place)
         progress(0.9)
+        Mesh.makeSimple(field, fine.n)
         val tris = Mesh.surfaceNets(field, fine.n, lo, fine.step)
         // Sit the part on z = 0, centred on x and y.
         var mn = doubleArrayOf(1e9, 1e9, 1e9); var mx = doubleArrayOf(-1e9, -1e9, -1e9)
@@ -139,8 +143,12 @@ object Scan {
         if (tris.isEmpty()) { mn = DoubleArray(3); mx = DoubleArray(3); warnings.add("Nothing was left after cutting. The photos may not match the steps.") }
         val shift = doubleArrayOf(-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, -mn[2])
         for (i in tris.indices step 3) for (a in 0..2) tris[i + a] = (tris[i + a] + shift[a]).toFloat()
+        progress(0.95)
+        // Fewer, larger triangles: SolidCraft turns a mesh into a solid only up to a size, and
+        // faster the smaller it is. Flat sides and sharp edges keep their place.
+        val small = Simplify.simplify(tris, maxTriangles)
         progress(1.0)
-        return Result(tris, DoubleArray(3) { mx[it] - mn[it] }, measured, place, warnings)
+        return Result(small, DoubleArray(3) { mx[it] - mn[it] }, measured, place, warnings)
     }
 
     private fun parities(boxes: Array<Box?>, place: List<Placement>) =

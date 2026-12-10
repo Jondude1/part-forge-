@@ -128,6 +128,16 @@ class Bridge(private val web: WebView, private val exportDir: File) {
     suspend fun request(method: String, params: JSONObject = JSONObject()) = call("request", method, params)
     suspend fun inspect(measure: Boolean = true): JSONObject =
         call("inspect", "", JSONObject().put("measure", measure)) as? JSONObject ?: JSONObject()
+    /**
+     * Brings the mesh file at [url] (on the app's own origin) into the model, as if it were dropped
+     * on the canvas. Returns the names of the bodies that appeared.
+     */
+    suspend fun importMesh(url: String, file: String): List<String> {
+        val r = call("importMesh", "", JSONObject().put("url", url).put("file", file), 90_000) as? JSONObject
+            ?: throw EngineError("The modeler didn't say what it added")
+        val names = r.optJSONArray("bodies") ?: JSONArray()
+        return (0 until names.length()).map { names.getString(it) }
+    }
     suspend fun commands(): JSONArray = call("commands", "", JSONObject(), 30_000) as? JSONArray ?: JSONArray()
 
     companion object {

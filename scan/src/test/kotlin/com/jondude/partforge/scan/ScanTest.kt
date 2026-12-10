@@ -1,5 +1,6 @@
 package com.jondude.partforge.scan
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -26,11 +27,14 @@ class ScanTest {
             Scan.View(s.rest, cam.lens, cam.poses[0]!!, Silhouette.find(img, cam.lens, cam.poses[0]!!))
         }
         val t1 = System.currentTimeMillis()
-        val r = Scan.build(views)
+        val r = Scan.build(views, maxTriangles = System.getenv("PF_MAX_TRI")?.toInt() ?: Scan.MAX_TRIANGLES)
         val t2 = System.currentTimeMillis()
         println("$name: measured ${r.measured.joinToString(" x ") { "%.2f".format(it) }}, solid ${r.size.joinToString(" x ") { "%.2f".format(it) }} (true ${size.joinToString(" x ") { "%.2f".format(it) }}), volume ${"%.0f".format(Mesh.volume(r.triangles))} mm³, ${r.triangles.size / 9} triangles, photos ${t1 - t0} ms, build ${t2 - t1} ms")
         r.placements.forEachIndexed { i, p -> println("   ${shots[i].rest}: turn ${"%.2f".format(p.turn)} (${shots[i].turn}) at ${"%.2f".format(p.x)}, ${"%.2f".format(p.y)} (${shots[i].x}, ${shots[i].y})") }
         r.warnings.forEach { println("   warning: $it") }
+        assertEquals("open or shared edges", 0, SimplifyTest.openEdges(r.triangles))
+        // For trying the part in SolidCraft by hand: PF_STL_DIR=/some/dir gradle test
+        System.getenv("PF_STL_DIR")?.let { java.io.File(it, name.replace(Regex("[^A-Za-z0-9]+"), "_") + ".stl").writeBytes(Mesh.stl(r.triangles, name)) }
         return r
     }
 

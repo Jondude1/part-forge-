@@ -17,6 +17,8 @@ class EngineServer(ctx: Context, private val engineDir: File) {
         const val HOST = "appassets.androidplatform.net"
         const val ORIGIN = "https://$HOST"
         const val BOOT = "$ORIGIN/pf/boot.html"
+        /** The cache folder whose files the modeler can fetch at $ORIGIN/pf-scan/. */
+        const val SCANS = "scans"
     }
 
     private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
@@ -63,9 +65,19 @@ class EngineServer(ctx: Context, private val engineDir: File) {
         }
     }
 
+    // Parts built from photos wait in the cache's scans folder until the modeler fetches them.
+    private val scans = File(ctx.cacheDir, SCANS)
+    private val scanHandler = WebViewAssetLoader.PathHandler { path ->
+        if (!path.matches(Regex("[A-Za-z0-9_.-]{1,80}")) || path.startsWith(".")) return@PathHandler notFound()
+        val f = File(scans, path)
+        if (!f.isFile) return@PathHandler notFound()
+        WebResourceResponse("model/stl", null, 200, "OK", mapOf("Cache-Control" to "no-store", "Content-Length" to f.length().toString()), FileInputStream(f))
+    }
+
     val loader: WebViewAssetLoader = WebViewAssetLoader.Builder()
         .setDomain(HOST)
         .addPathHandler("/engine/", engineHandler)
         .addPathHandler("/pf/", pfHandler)
+        .addPathHandler("/pf-scan/", scanHandler)
         .build()
 }

@@ -50,14 +50,16 @@ object Camera {
      * [focalGuess] is the focal length in pixels if the phone reported it. A photo with fewer than
      * two markers gets no position.
      */
-    fun solve(found: List<List<Markers.Found>>, w: Int, h: Int, focalGuess: Double? = null): Solved? {
+    fun solve(found: List<List<Markers.Found>>, w: Int, h: Int, focalGuess: Double? = null, boardScale: Double = 1.0): Solved? {
         val cx = (w - 1) / 2.0; val cy = (h - 1) / 2.0
         val obs = found.map { list ->
             val board = ArrayList<DoubleArray>(); val img = ArrayList<DoubleArray>()
             for (m in list) {
                 val bm = Board.marker(m.id) ?: continue
+                // The printed board may come out a touch bigger or smaller than drawn; the check
+                // bars measure that, and [boardScale] puts it right.
                 val bc = bm.corners()
-                for (k in 0 until 4) { board.add(bc[k]); img.add(m.corners[k]) }
+                for (k in 0 until 4) { board.add(doubleArrayOf(bc[k][0] * boardScale, bc[k][1] * boardScale)); img.add(m.corners[k]) }
             }
             board to img
         }

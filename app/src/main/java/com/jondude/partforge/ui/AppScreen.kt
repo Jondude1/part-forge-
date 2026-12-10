@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Straighten
@@ -94,6 +95,7 @@ import com.jondude.partforge.engine.Diag
 import com.jondude.partforge.engine.Engine
 import com.jondude.partforge.engine.EngineSpec
 import com.jondude.partforge.measure.MeasureScreen
+import com.jondude.partforge.scanui.ScanScreen
 import com.jondude.partforge.update.Updater
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -109,24 +111,28 @@ enum class PanelTab(val label: String) { COACH("Coach"), LEARN("Learn"), FILES("
 fun AppScreen(act: MainActivity) {
     val engine by Engine.state.collectAsState()
     var measuring by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(PanelTab.COACH) }
 
     Surface(Modifier.fillMaxSize(), color = PF.bg) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (engine is Engine.State.Ready) {
-                Workspace(act, tab, onTab = { tab = it }, onMeasure = { measuring = true })
+                Workspace(act, tab, onTab = { tab = it }, onMeasure = { measuring = true }, onScan = { scanning = true })
             } else {
                 EngineSetup(act, engine)
             }
             if (measuring) {
                 MeasureScreen(act, onClose = { measuring = false }, onSent = { measuring = false; tab = PanelTab.COACH })
             }
+            if (scanning) {
+                ScanScreen(act, onClose = { scanning = false })
+            }
         }
     }
 }
 
 @Composable
-private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Unit, onMeasure: () -> Unit) {
+private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Unit, onMeasure: () -> Unit, onScan: () -> Unit) {
     val bridge by act.bridge.collectAsState()
     val gone by act.rendererGone.collectAsState()
     val crash by act.engineCrash.collectAsState()
@@ -150,6 +156,7 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
             onSave = { saving = true },
             onExport = { exporting = true },
             onMeasure = onMeasure,
+            onScan = onScan,
             onPanel = { panelOpen = !panelOpen; Prefs.panelOpen = panelOpen }
         )
         UpdateBanner(act)
@@ -231,7 +238,7 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
 }
 
 @Composable
-private fun TopBar(enabled: Boolean, onSave: () -> Unit, onExport: () -> Unit, onMeasure: () -> Unit, onPanel: () -> Unit) {
+private fun TopBar(enabled: Boolean, onSave: () -> Unit, onExport: () -> Unit, onMeasure: () -> Unit, onScan: () -> Unit, onPanel: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(48.dp).background(PF.panel).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -243,6 +250,9 @@ private fun TopBar(enabled: Boolean, onSave: () -> Unit, onExport: () -> Unit, o
         }
         TextButton(onClick = onMeasure) {
             Icon(Icons.Outlined.Straighten, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Measure")
+        }
+        TextButton(onClick = onScan) {
+            Icon(Icons.Outlined.CameraAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Scan")
         }
         Button(onClick = onExport, enabled = enabled) {
             Icon(Icons.Outlined.Print, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Export for Kobra S1")

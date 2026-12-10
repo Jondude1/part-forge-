@@ -43,6 +43,61 @@
     return origClick.apply(this, arguments);
   };
 
+  // Brings a mesh file into the open model the way a person would: drop it on the canvas, then
+  // press OK on SolidCraft's File Units dialog (millimetres, left where it is). Answers with the
+  // names of the bodies that appeared, so Android can turn the mesh into a solid.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const handleList = (h) => (Array.isArray(h) ? h : (h && h.handles) || []);
+  const bodyNames = (ins) => ((ins && ins.bodies) || []).map((b) => String(b.name != null ? b.name : b.id != null ? b.id : JSON.stringify(b)));
+  async function importMesh(sc, p) {
+    const canvas = document.getElementById('solidcraft_canvas') || document.querySelector('canvas:not([data-pf])');
+    if (!canvas) throw new Error('the modeler has no drawing area yet');
+    const res = await fetch(p.url);
+    if (!res.ok) throw new Error('the scanned part could not be read (' + res.status + ')');
+    const file = new File([await res.arrayBuffer()], String(p.file || 'scan.stl'), { type: 'model/stl' });
+    const before = new Set(bodyNames(await sc.inspect({})));
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    const r = canvas.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    for (const t of ['dragenter', 'dragover', 'drop']) canvas.dispatchEvent(new DragEvent(t, at));
+    // The units dialog takes a moment to open.
+    let ok = null;
+    for (let i = 0; i < 60 && !ok; i++) {
+      await sleep(250);
+      ok = handleList(await sc.request('ui.handles', { prefix: 'dialog:ok' })).find((h) => h.name === 'dialog:ok');
+    }
+    if (!ok) throw new Error('SolidCraft did not ask about the file\'s units');
+    const prefs = await sc.request('ui.prefs', {});
+    const scale = +((prefs && (prefs.ui_scale || (prefs.prefs && prefs.prefs.ui_scale))) || 1);
+    const press = async (h) => {
+      const box = canvas.getBoundingClientRect();
+      const o = { bubbles: true, cancelable: true, clientX: box.left + h.x * scale, clientY: box.top + h.y * scale, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0 };
+      canvas.dispatchEvent(new PointerEvent('pointermove', { ...o, buttons: 0 }));
+      await sleep(80);
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...o, buttons: 1 }));
+      canvas.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+      await sleep(80);
+      canvas.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 }));
+      canvas.dispatchEvent(new MouseEvent('mouseup', { ...o, buttons: 0 }));
+      canvas.dispatchEvent(new MouseEvent('click', { ...o, buttons: 0 }));
+    };
+    // The dialog may still be settling when its button first shows, so press again while it stays.
+    await sleep(400);
+    for (let tries = 0; tries < 5 && ok; tries++) {
+      await press(ok);
+      await sleep(1200);
+      ok = handleList(await sc.request('ui.handles', { prefix: 'dialog:ok' })).find((h) => h.name === 'dialog:ok');
+    }
+    for (let i = 0; i < 120; i++) {
+      await sleep(250);
+      const ins = await sc.inspect({});
+      const added = bodyNames(ins).filter((n) => !before.has(n));
+      if (added.length) return { bodies: added, inspect: ins };
+    }
+    throw new Error('the scanned part did not appear in the model');
+  }
+
   // Calls from Android: __pf.call(id, kind, name, paramsJson). The answer comes back as a 'reply'.
   window.__pf = {
     call(id, kind, name, params) {
@@ -55,6 +110,7 @@
           case 'request': return await sc.request(name, p);
           case 'inspect': return await sc.inspect(p);
           case 'commands': return await sc.commands();
+          case 'importMesh': return await importMesh(sc, p);
           default: throw new Error('unknown call ' + kind);
         }
       })().then(

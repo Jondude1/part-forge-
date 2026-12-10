@@ -47,6 +47,10 @@ object Prefs {
             pencilMode, uiScale.toDouble(), twistTurns, com.jondude.partforge.engine.TabletSetup.penButton(penButton)
         )
     var lastDesign: String get() = s("lastDesign"); set(v) = put("lastDesign", v)
+    /** The printed scan board's size against its drawing, from measuring its 100 mm check bar. */
+    var boardScale: Float get() = sp.getFloat("boardScale", 1f); set(v) = sp.edit().putFloat("boardScale", v).apply()
+    /** Counts scans, so each one comes into the model under its own name. */
+    var scanCount: Int get() = sp.getInt("scanCount", 0); set(v) = sp.edit().putInt("scanCount", v).apply()
 
     val atlasUrl: String
         get() = atlasUrlOverride.ifBlank { if (nexusHost.isBlank()) "" else "http://$nexusHost:8765" }.trimEnd('/')
