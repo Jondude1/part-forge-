@@ -16,4 +16,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "PartForge"
-include(":app")
+include(":app", ":scan")

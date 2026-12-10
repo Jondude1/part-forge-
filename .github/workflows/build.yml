@@ -25,7 +25,7 @@ jobs:
           node app/src/test/js/pen.test.js
           node app/src/test/js/guide.test.js
       - name: Unit tests
-        run: gradle testReleaseUnitTest --no-daemon --stacktrace
+        run: gradle :scan:test testReleaseUnitTest --no-daemon --stacktrace
       - name: Lint
         run: gradle lintRelease --no-daemon --stacktrace
       - name: Build
