@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -66,6 +67,7 @@ import com.jondude.partforge.core.Designs
 import com.jondude.partforge.core.FileActions
 import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
+import com.jondude.partforge.engine.TabletSetup
 import com.jondude.partforge.engine.Engine
 import com.jondude.partforge.engine.EngineSpec
 import com.jondude.partforge.update.Updater
@@ -385,6 +387,57 @@ private fun ExportRow(act: MainActivity, f: File, onChange: () -> Unit, onMsg: (
 
 // ---------------------------------------------------------------- Settings
 
+/** Pen and touch: how the S Pen and fingers work in the modeler, and how big its controls are. */
+@Composable
+private fun TabletSettings(act: MainActivity) {
+    val scope = rememberCoroutineScope()
+    var pencil by remember { mutableStateOf(Prefs.pencilMode) }
+    var size by remember { mutableStateOf(TabletSetup.size(Prefs.uiScale.toDouble())) }
+    var twist by remember { mutableStateOf(Prefs.twistTurns) }
+    var pen by remember { mutableStateOf(TabletSetup.penButton(Prefs.penButton)) }
+    val rail by act.toolRail.collectAsState()
+    fun applyNow() = scope.launch { act.applyTablet() }
+
+    SectionTitle("Pen and touch")
+    SettingSwitch(
+        "S Pen draws, fingers move the view",
+        if (pencil) "One finger turns the view, two fingers slide it, pinch zooms. A finger tap clicks, and a resting palm is ignored."
+        else "Fingers and the S Pen both work like a mouse.",
+        pencil
+    ) { pencil = it; Prefs.pencilMode = it; applyNow() }
+    SettingSwitch("Twist two fingers to roll the view", "Off keeps two fingers for sliding and zooming only.", twist) {
+        twist = it; Prefs.twistTurns = it; applyNow()
+    }
+    SettingSwitch("Tool rail", "Large buttons beside the modeler for the tools most parts need.", rail) {
+        Prefs.toolRail = it; act.toolRail.value = it
+    }
+    Text("Size of the modeler's buttons and text", color = PF.text, modifier = Modifier.padding(top = 10.dp))
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TabletSetup.SIZES.forEach { (v, l) ->
+            FilterChip(selected = size == v, onClick = { size = v; Prefs.uiScale = v.toFloat(); applyNow() }, label = { Text(l) })
+        }
+    }
+    Text("S Pen side button", color = PF.text, modifier = Modifier.padding(top = 10.dp))
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TabletSetup.PenButton.entries.forEach { b ->
+            FilterChip(selected = pen == b, onClick = { pen = b; Prefs.penButton = b.name; applyNow() }, label = { Text(b.label) })
+        }
+    }
+    OutlinedButton(onClick = { act.showGestures.value = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Show the gestures") }
+}
+
+@Composable
+private fun SettingSwitch(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = PF.text)
+            Text(detail, color = PF.dim, fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = onChange)
+    }
+}
+
 @Composable
 private fun SettingsPanel(act: MainActivity) {
     val scope = rememberCoroutineScope()
@@ -432,6 +485,9 @@ private fun SettingsPanel(act: MainActivity) {
             }) { Text("Test") }
         }
         if (test.isNotBlank()) Text(test, color = PF.text, modifier = Modifier.padding(top = 6.dp))
+
+        HorizontalDivider(Modifier.padding(top = 14.dp), color = PF.line)
+        TabletSettings(act)
 
         HorizontalDivider(Modifier.padding(top = 14.dp), color = PF.line)
         SectionTitle("Graphics")

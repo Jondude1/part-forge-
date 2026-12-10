@@ -7,6 +7,7 @@ import com.jondude.partforge.coach.Policy
 import com.jondude.partforge.coach.Protocol
 import com.jondude.partforge.core.Versions
 import com.jondude.partforge.engine.EngineFiles
+import com.jondude.partforge.engine.TabletSetup
 import com.jondude.partforge.measure.Homography
 import com.jondude.partforge.measure.Reference
 import org.json.JSONObject
@@ -191,5 +192,24 @@ class LogicTest {
         for (page in listOf("boot.html", "host.js")) {
             assertTrue("missing asset for /pf/$page", File(assets, EngineFiles.pfAsset(page)!!).isFile)
         }
+    }
+
+    @Test fun tabletPrefsTurnOnTouchAndPen() {
+        val p = TabletSetup.prefs(TabletSetup.Options())
+        assertTrue(p.getBoolean("touchscreen_navigation"))
+        assertTrue(p.getBoolean("touchscreen_navigation_set_by_user"))
+        assertTrue(p.getBoolean("pencil_mode"))
+        assertFalse(p.getBoolean("touch_twist_turns"))
+        assertEquals(1.15, p.getDouble("ui_scale"), 1e-9)
+        assertEquals("right_click", p.getJSONObject("pen_buttons").getString("barrel"))
+        val undo = TabletSetup.prefs(TabletSetup.Options(pencilMode = false, uiScale = 1.27, penButton = TabletSetup.PenButton.UNDO))
+        assertFalse(undo.getBoolean("pencil_mode"))
+        assertEquals(1.3, undo.getDouble("ui_scale"), 1e-9)
+        assertEquals("edit.undo", undo.getJSONObject("pen_buttons").getJSONObject("barrel").getJSONObject("run").getString("command"))
+        assertEquals("orbit", TabletSetup.prefs(TabletSetup.Options(penButton = TabletSetup.PenButton.ORBIT)).getJSONObject("pen_buttons").getString("barrel"))
+        assertEquals(TabletSetup.PenButton.MENU, TabletSetup.penButton("nonsense"))
+        assertEquals(1.0, TabletSetup.size(0.5), 1e-9)
+        // Every rail tool has a distinct SolidCraft command.
+        assertEquals(TabletSetup.TOOLS.size, TabletSetup.TOOLS.map { it.id }.toSet().size)
     }
 }

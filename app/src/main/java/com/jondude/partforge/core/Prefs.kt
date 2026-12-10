@@ -32,6 +32,17 @@ object Prefs {
         get() = sp.getStringSet("doneLessons", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("doneLessons", v).apply()
     var panelOpen: Boolean get() = sp.getBoolean("panelOpen", true); set(v) = sp.edit().putBoolean("panelOpen", v).apply()
+    /** Tablet controls: pen draws and fingers move the view; see TabletSetup. */
+    var pencilMode: Boolean get() = sp.getBoolean("pencilMode", true); set(v) = sp.edit().putBoolean("pencilMode", v).apply()
+    var uiScale: Float get() = sp.getFloat("uiScale", com.jondude.partforge.engine.TabletSetup.DEFAULT_SIZE.toFloat()); set(v) = sp.edit().putFloat("uiScale", v).apply()
+    var twistTurns: Boolean get() = sp.getBoolean("twistTurns", false); set(v) = sp.edit().putBoolean("twistTurns", v).apply()
+    var penButton: String get() = s("penButton", "MENU"); set(v) = put("penButton", v)
+    var toolRail: Boolean get() = sp.getBoolean("toolRail", true); set(v) = sp.edit().putBoolean("toolRail", v).apply()
+    var gesturesSeen: Boolean get() = sp.getBoolean("gesturesSeen", false); set(v) = sp.edit().putBoolean("gesturesSeen", v).apply()
+    val tablet: com.jondude.partforge.engine.TabletSetup.Options
+        get() = com.jondude.partforge.engine.TabletSetup.Options(
+            pencilMode, uiScale.toDouble(), twistTurns, com.jondude.partforge.engine.TabletSetup.penButton(penButton)
+        )
     var lastDesign: String get() = s("lastDesign"); set(v) = put("lastDesign", v)
 
     val atlasUrl: String

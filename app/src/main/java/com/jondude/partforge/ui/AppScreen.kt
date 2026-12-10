@@ -3,6 +3,28 @@ package com.jondude.partforge.ui
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.CropSquare
+import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.RadioButtonChecked
+import androidx.compose.material.icons.outlined.RoundedCorner
+import androidx.compose.material.icons.outlined.SquareFoot
+import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import com.jondude.partforge.engine.TabletSetup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +125,9 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
     var saving by remember { mutableStateOf(false) }
     val ready by (bridge?.ready ?: act.rendererGone).collectAsState()
     val isReady = bridge != null && ready
+    val rail by act.toolRail.collectAsState()
+    val toolError by act.toolError.collectAsState()
+    val gestures by act.showGestures.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
@@ -114,6 +139,7 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
         )
         UpdateBanner(act)
         Row(Modifier.fillMaxSize()) {
+            if (isReady && rail) ToolRail(act, onHelp = { act.showGestures.value = true })
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 AndroidView(modifier = Modifier.fillMaxSize(), factory = {
                     (act.container.parent as? ViewGroup)?.removeView(act.container)
@@ -129,6 +155,14 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
                     }
                 } else if (!isReady) {
                     StartingOverlay(act)
+                }
+                toolError?.let { msg ->
+                    LaunchedEffect(msg) { delay(4000); act.toolError.value = null }
+                    Surface(
+                        color = PF.panel, shape = RoundedCornerShape(10.dp), shadowElevation = 4.dp,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                            .clickable { act.toolError.value = null }
+                    ) { Text(msg, color = PF.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
                 }
             }
             AnimatedVisibility(panelOpen) {
@@ -147,6 +181,7 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
             text = { Text("I reopened \"$name\" from the last time PartForge was running.") }
         )
     }
+    if (gestures && isReady) GestureGuide(onDismiss = { act.showGestures.value = false; Prefs.gesturesSeen = true })
     newFile?.let { f -> FileReadyDialog(act, f, onDismiss = { act.newFile.value = null }) }
     if (exporting && bridge != null) ExportDialog(act, bridge!!, onDismiss = { exporting = false })
     if (saving && bridge != null) SaveDialog(act, bridge!!, onDismiss = { saving = false })
@@ -446,4 +481,80 @@ suspend fun saveDesign(act: MainActivity, bridge: Bridge, name: String) {
     if (text.isBlank()) throw IllegalStateException("The modeler handed over an empty design.")
     act.designs.save(name, text)
     Prefs.lastDesign = name
+}
+
+
+private fun toolIcon(id: String): ImageVector = when (id) {
+    "sketch.create" -> Icons.Outlined.Draw
+    "sketch.line" -> Icons.Outlined.HorizontalRule
+    "sketch.rectangle.two_point" -> Icons.Outlined.CropSquare
+    "sketch.circle.center" -> Icons.Outlined.Circle
+    "sketch.dimension" -> Icons.Outlined.SquareFoot
+    "sketch.finish" -> Icons.Outlined.Done
+    "solid.press_pull" -> Icons.Outlined.UnfoldMore
+    "solid.fillet" -> Icons.Outlined.RoundedCorner
+    "solid.hole" -> Icons.Outlined.RadioButtonChecked
+    "edit.undo" -> Icons.AutoMirrored.Outlined.Undo
+    "edit.redo" -> Icons.AutoMirrored.Outlined.Redo
+    else -> Icons.Outlined.FitScreen
+}
+
+/** Large buttons for the tools most parts need, sized for a finger or the S Pen. */
+@Composable
+private fun ToolRail(act: MainActivity, onHelp: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    Column(
+        Modifier.width(76.dp).fillMaxHeight().background(PF.panel).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        TabletSetup.TOOLS.forEachIndexed { i, t ->
+            if (i == 6 || i == 9) HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 12.dp), color = PF.line)
+            RailButton(toolIcon(t.id), t.label) { scope.launch { act.runTool(t) } }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 12.dp), color = PF.line)
+        RailButton(Icons.AutoMirrored.Outlined.HelpOutline, "Gestures", onHelp)
+    }
+}
+
+@Composable
+private fun RailButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier.width(68.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 8.dp)
+            .semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = null, tint = PF.text, modifier = Modifier.size(28.dp))
+        Text(label, color = PF.dim, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/** How fingers and the S Pen work in the modeler. */
+@Composable
+private fun GestureGuide(onDismiss: () -> Unit) {
+    val rows = listOf(
+        "One finger" to "turns the view",
+        "Two fingers" to "slide the view",
+        "Pinch" to "zooms in and out",
+        "Tap" to "picks a face, edge or button",
+        "Double-tap a flat face" to "starts a sketch on it",
+        "S Pen" to "draws and picks, and shows where it will land while it hovers",
+        "S Pen side button" to "does what you chose in Settings, the menu at first",
+        "Your palm" to "is ignored while the S Pen is on the screen",
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
+        title = { Text("Fingers move the view, the S Pen draws") },
+        text = {
+            Column {
+                rows.forEach { (k, v) ->
+                    Row(Modifier.padding(vertical = 4.dp)) {
+                        Text(k, color = PF.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(170.dp))
+                        Text(v, color = PF.dim)
+                    }
+                }
+                Text("You can change these in Settings, under Pen and touch.", color = PF.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    )
 }

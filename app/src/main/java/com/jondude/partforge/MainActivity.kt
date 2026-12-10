@@ -35,6 +35,7 @@ import com.jondude.partforge.core.Designs
 import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
 import com.jondude.partforge.engine.Diag
+import com.jondude.partforge.engine.TabletSetup
 import com.jondude.partforge.engine.Engine
 import com.jondude.partforge.engine.EngineServer
 import com.jondude.partforge.ui.AppScreen
@@ -268,6 +269,8 @@ class MainActivity : ComponentActivity() {
     private suspend fun onEngineReady(b: Bridge) {
         everReady = true
         runCatching { b.request("ui.home", JSONObject().put("open", false)) }
+        applyTablet(b)
+        if (!Prefs.gesturesSeen) showGestures.value = true
         // Bring back the design that was on screen when PartForge last stopped or crashed.
         val empty = runCatching { (b.inspect(false).optJSONArray("timeline")?.length() ?: 0) == 0 }.getOrDefault(false)
         val last = designs.lastAutosave()
@@ -276,6 +279,34 @@ class MainActivity : ComponentActivity() {
                 .onSuccess { restored.value = last.first }
         }
     }
+
+    /** Sets SolidCraft's pen and touch preferences from PartForge's Settings. */
+    suspend fun applyTablet(b: Bridge? = bridge.value) {
+        b ?: return
+        runCatching { b.request("ui.prefs", TabletSetup.prefs(Prefs.tablet)) }
+            .onSuccess { Diag.line("tablet controls set") }
+            .onFailure { Diag.line("tablet controls not set: ${it.message}") }
+    }
+
+    /** Runs one of the tool rail's tools. */
+    suspend fun runTool(t: TabletSetup.Tool) {
+        val b = bridge.value ?: return
+        runCatching { b.request("ui.start", JSONObject().put("command", t.id)) }
+            .onSuccess { r ->
+                // SolidCraft says in its status line why a tool can't run (no sketch open, nothing picked).
+                val status = (r as? JSONObject)?.optJSONObject("status")
+                if (status?.optBoolean("error") == true) toolError.value = status.optString("text")
+            }
+            .onFailure { toolError.value = "${t.label}: ${it.message}" }
+    }
+
+    /** The gesture guide, shown once when the modeler first opens and from Settings. */
+    val showGestures = MutableStateFlow(false)
+    /** Why the last tool rail tap did nothing, shown briefly. */
+    val toolError = MutableStateFlow<String?>(null)
+
+    /** Whether the large tool buttons show beside the modeler. */
+    val toolRail = MutableStateFlow(Prefs.toolRail)
 
     /** Writes the design to the autosave file when it has changed. Returns the revision saved. */
     private suspend fun autosave(b: Bridge, lastRevision: Long): Long {
