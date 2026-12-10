@@ -76,4 +76,16 @@ object EngineFiles {
         val f = File(root, clean)
         return if (f.canonicalPath.startsWith(root.canonicalPath + File.separator) && f.isFile) f else null
     }
+
+    /** Removes the page's `<link rel="preload">` of the wasm, leaving everything else as it is. */
+    fun dropWasmPreload(html: String): String =
+        html.replace(Regex("""<link\s+rel="preload"[^>]*?_bg\.wasm"[^>]*>"""), "")
+
+    /**
+     * The engine page as PartForge serves it. The web build's offline support keeps its own copy of
+     * the 220 MB wasm (read into memory, hashed and stored again) and installs a service worker;
+     * on the tablet every file is already local, so both only cost memory and time.
+     */
+    fun prepareIndex(html: String): String =
+        dropWasmPreload(html).replace("""if ("serviceWorker" in navigator) {""", "if (false) {")
 }

@@ -46,12 +46,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import com.jondude.partforge.MainActivity
 import com.jondude.partforge.coach.Checks
 import com.jondude.partforge.core.FileActions
 import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
+import com.jondude.partforge.engine.Diag
 import com.jondude.partforge.engine.Engine
 import com.jondude.partforge.engine.EngineSpec
 import com.jondude.partforge.measure.MeasureScreen
@@ -123,7 +128,7 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
                         Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
                     }
                 } else if (!isReady) {
-                    Overlay("Starting the modeler") { CircularProgressIndicator() }
+                    StartingOverlay(act)
                 }
             }
             AnimatedVisibility(panelOpen) {
@@ -194,6 +199,76 @@ private fun Overlay(text: String, action: @Composable () -> Unit) {
             Text(text, color = PF.text)
             Spacer(Modifier.height(16.dp))
             action()
+        }
+    }
+}
+
+/**
+ * Shown while the modeler starts. It shows how far the engine has loaded and what the page last
+ * reported, and after a short wait offers to show the modeler's own screen, try WebGL, or copy
+ * the details, so a start that hangs is never a dead end.
+ */
+@Composable
+private fun StartingOverlay(act: MainActivity) {
+    val started by act.startedAt.collectAsState()
+    val peek by act.peek.collectAsState()
+    val lines by Diag.recent.collectAsState()
+    val served by Diag.wasmServed.collectAsState()
+    val total by Diag.wasmTotal.collectAsState()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val secs = if (started > 0) ((now - started) / 1000).coerceAtLeast(0) else 0
+    val clip = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    if (peek) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Surface(color = PF.panel, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), modifier = Modifier.padding(8.dp)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Still starting (${secs} s)", color = PF.text, fontSize = 13.sp)
+                    TextButton(onClick = { act.peek.value = false }) { Text("Back to the loading screen") }
+                }
+            }
+        }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().background(PF.bg), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 560.dp).padding(24.dp)) {
+            Text("Starting the modeler", color = PF.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            if (total > 0 && served < total) {
+                LinearProgressIndicator(progress = { (served.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Text("Loading the engine: ${served / 1_000_000} of ${total / 1_000_000} MB", color = PF.dim, fontSize = 13.sp)
+            } else {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (total > 0) "Preparing the engine. The first start on a tablet can take a minute or two." else "Opening the engine",
+                    color = PF.dim, fontSize = 13.sp
+                )
+            }
+            Text("${secs} s", color = PF.dim, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().background(PF.panel).padding(8.dp)) {
+                lines.forEach { Text(it, color = PF.dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 2) }
+            }
+            if (secs >= 30) {
+                Spacer(Modifier.height(12.dp))
+                Text("This is taking longer than it should.", color = PF.text, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { act.peek.value = true }) { Text("Show the modeler's screen") }
+                    if (Prefs.renderer != "webgl") {
+                        Button(onClick = { Prefs.renderer = "webgl"; act.reloadEngine() }) { Text("Try WebGL") }
+                    }
+                    TextButton(onClick = {
+                        clip.setText(AnnotatedString("PartForge ${com.jondude.partforge.BuildConfig.VERSION_NAME}, renderer setting ${Prefs.renderer}\n" + Diag.all()))
+                        copied = true
+                    }) { Text(if (copied) "Copied" else "Copy details") }
+                }
+            }
         }
     }
 }

@@ -9,13 +9,43 @@
 <div>Starting the modeler…</div>
 <script>
 // Picks how SolidCraft draws: WebGPU when this tablet's WebView offers a working adapter, else WebGL2.
+// Some WebViews never answer the adapter request, so it gets a few seconds before WebGL is used.
 (async () => {
+  const t0 = Date.now();
+  const say = (msg) => { try { window.PFNative && PFNative.postMessage(JSON.stringify({ t: 'log', msg })); } catch (e) {} };
+  const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('timeout'), ms))]);
+  // An earlier start may have left SolidCraft's service worker and its cached copy of the build;
+  // PartForge serves every file itself, so both are removed.
+  try {
+    const sw = window.__pfOldSw || navigator.serviceWorker;
+    if (sw) {
+      const regs = await within(sw.getRegistrations(), 3000);
+      if (Array.isArray(regs) && regs.length) {
+        await within(Promise.all(regs.map((r) => r.unregister())), 3000);
+        say('removed ' + regs.length + ' old service worker(s)');
+      }
+    }
+    if (window.caches) {
+      const keys = await within(caches.keys(), 3000);
+      if (Array.isArray(keys)) {
+        const old = keys.filter((k) => k.startsWith('solidcraft-app'));
+        await within(Promise.all(old.map((k) => caches.delete(k))), 5000);
+        if (old.length) say('removed ' + old.length + ' old cached build(s)');
+      }
+    }
+  } catch (e) { say('cleanup: ' + e); }
+
   const pref = new URLSearchParams(location.search).get('r') || 'auto';
   let webgpu = pref === 'webgpu';
   if (pref === 'auto' && navigator.gpu) {
-    try { webgpu = !!(await navigator.gpu.requestAdapter()); } catch (e) { webgpu = false; }
+    try {
+      const a = await within(navigator.gpu.requestAdapter(), 4000);
+      if (a === 'timeout') say('WebGPU did not answer in 4 s, using WebGL');
+      webgpu = !!a && a !== 'timeout';
+    } catch (e) { say('WebGPU check failed: ' + e); webgpu = false; }
   }
   try { window.PFNative && PFNative.postMessage(JSON.stringify({ t: 'renderer', webgpu })); } catch (e) {}
+  say('boot done in ' + (Date.now() - t0) + ' ms, opening the engine with ' + (webgpu ? 'WebGPU' : 'WebGL'));
   location.replace('/engine/index.html' + (webgpu ? '' : '?webgl'));
 })();
 </script>

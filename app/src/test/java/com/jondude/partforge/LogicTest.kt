@@ -165,4 +165,18 @@ class LogicTest {
         assertEquals(1.0, c.third, 1e-9)
         assertNull(Homography.circle(0.0 to 0.0, 1.0 to 1.0, 2.0 to 2.0))
     }
+
+    @Test fun preloadIsDroppedButModuleScriptStays() {
+        val html = """<head><link rel="preload" href="./solidcraft-web-689e8a48ff676e83_bg.wasm" crossorigin="anonymous" integrity="sha384-abc+7I" as="fetch" type="application/wasm">
+<link rel="stylesheet" href="./app.css">
+<script type="module">import init from './solidcraft-web-689e8a48ff676e83.js'; init({module_or_path: './solidcraft-web-689e8a48ff676e83_bg.wasm'});</script></head>"""
+        val out = EngineFiles.dropWasmPreload(html)
+        assertFalse(out.contains("rel=\"preload\""))
+        assertTrue(out.contains("rel=\"stylesheet\""))
+        assertTrue(out.contains("module_or_path: './solidcraft-web-689e8a48ff676e83_bg.wasm'"))
+        assertEquals(out, EngineFiles.dropWasmPreload(out))
+        val page = EngineFiles.prepareIndex(html + """<script>if ("serviceWorker" in navigator) { register(); }</script>""")
+        assertTrue(page.contains("if (false) { register(); }"))
+        assertFalse(page.contains("rel=\"preload\""))
+    }
 }

@@ -37,9 +37,11 @@ class Bridge(private val web: WebView, private val exportDir: File) {
     fun onMessage(raw: String) {
         val m = try { JSONObject(raw) } catch (e: Exception) { return }
         when (m.optString("t")) {
-            "ready" -> { crashed.value = null; ready.value = true }
-            "renderer" -> usedWebGpu.value = m.optBoolean("webgpu")
+            "ready" -> { crashed.value = null; ready.value = true; Diag.line("ready after ${m.optLong("ms") / 1000} s") }
+            "renderer" -> { usedWebGpu.value = m.optBoolean("webgpu"); Diag.line(if (m.optBoolean("webgpu")) "drawing with WebGPU" else "drawing with WebGL") }
+            "log" -> Diag.line("page: " + m.optString("msg"))
             "crash" -> {
+                Diag.line("crash: " + m.optString("msg"))
                 crashed.value = m.optString("msg").ifBlank { "the engine stopped" }
                 ready.value = false
                 failAll("The modeler stopped: ${crashed.value}")

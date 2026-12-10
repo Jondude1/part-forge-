@@ -8,6 +8,8 @@
 
   // SolidCraft registers a service worker for offline use and keeps a second 220 MB copy of its
   // wasm for it. PartForge already serves every file from the tablet, so the worker is not offered.
+  // The boot page keeps a handle to it, only to remove a worker an earlier start registered.
+  try { if (!engine) window.__pfOldSw = navigator.serviceWorker; } catch (e) {}
   try { delete Navigator.prototype.serviceWorker; } catch (e) {}
 
   // Downloads: SolidCraft saves a file by clicking a blob: link. A WebView can't save those, so the
@@ -64,16 +66,30 @@
 
   if (!engine) return;
 
-  // A Rust panic ends the wasm with "unreachable"; after that nothing answers, so Android offers a reload.
+  // Every error is logged for the loading screen's details. A Rust panic ends the wasm with
+  // "unreachable"; after that nothing answers, so Android offers a reload.
+  let logged = 0;
+  const log = (msg) => { if (logged++ < 60) send({ t: 'log', msg: String(msg).slice(0, 400) }); };
   const fatal = (msg) => /unreachable|RuntimeError|panicked|out of memory|memory access out of bounds/i.test(msg);
-  addEventListener('error', (e) => { const m = String(e.message || (e.error && e.error.message) || ''); if (fatal(m)) send({ t: 'crash', msg: m.slice(0, 500) }); });
-  addEventListener('unhandledrejection', (e) => { const m = String(e.reason && (e.reason.message || e.reason) || ''); if (fatal(m)) send({ t: 'crash', msg: m.slice(0, 500) }); });
+  addEventListener('error', (e) => {
+    const m = String(e.message || (e.error && e.error.message) || (e.target && e.target.src ? 'failed to load ' + e.target.src : 'error'));
+    log('error: ' + m);
+    if (fatal(m)) send({ t: 'crash', msg: m.slice(0, 500) });
+  }, true);
+  addEventListener('unhandledrejection', (e) => {
+    const m = String(e.reason && (e.reason.message || e.reason) || 'rejected');
+    log('unhandled: ' + m);
+    if (fatal(m)) send({ t: 'crash', msg: m.slice(0, 500) });
+  });
+  addEventListener('TrunkApplicationStarted', () => log('engine code compiled and started'));
+  log('engine page opened; WebGPU offered: ' + !!navigator.gpu + '; isolated: ' + !!window.crossOriginIsolated);
 
   const started = Date.now();
   const wait = setInterval(() => {
     if (window.solidcraft && typeof window.solidcraft.execute === 'function') {
       clearInterval(wait);
       send({ t: 'ready', ms: Date.now() - started });
+      log('ready after ' + Math.round((Date.now() - started) / 1000) + ' s');
     }
   }, 250);
 })();

@@ -13,7 +13,9 @@ import android.os.Looper
 import android.os.Message
 import android.view.PixelCopy
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -32,6 +34,7 @@ import com.jondude.partforge.coach.Coach
 import com.jondude.partforge.core.Designs
 import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
+import com.jondude.partforge.engine.Diag
 import com.jondude.partforge.engine.Engine
 import com.jondude.partforge.engine.EngineServer
 import com.jondude.partforge.ui.AppScreen
@@ -103,6 +106,9 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun startEngine() {
         val dir = Engine.dir(this)
+        Diag.reset()
+        Diag.line("starting the modeler (renderer setting: ${Prefs.renderer})")
+        startedAt.value = System.currentTimeMillis()
         val server = EngineServer(this, dir)
         val w = WebView(this)
         val b = Bridge(w, exportDir)
@@ -146,11 +152,25 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                Diag.line("page started: " + (url?.substringAfter(EngineServer.HOST) ?: "?"))
                 b.reset()
                 if (!docStart) view.evaluateJavascript(hostJs, null)
             }
 
+            override fun onPageFinished(view: WebView, url: String?) {
+                Diag.line("page loaded: " + (url?.substringAfter(EngineServer.HOST) ?: "?"))
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                Diag.line("load error ${error.errorCode} ${error.description}: ${request.url.path}")
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                Diag.line("HTTP ${errorResponse.statusCode}: ${request.url.path}")
+            }
+
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                Diag.line("the WebView process ended" + if (detail.didCrash()) " (crashed)" else " (killed for memory)")
                 // The engine's process ran out of memory or crashed. Drop this WebView and offer a reload.
                 b.reset()
                 container.removeView(view)
@@ -162,6 +182,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         w.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING || consoleLines++ < 40) {
+                    Diag.line("console ${m.messageLevel().name.lowercase()}: ${m.message()} (${m.sourceId().substringAfterLast('/')}:${m.lineNumber()})")
+                }
+                return true
+            }
+
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
@@ -231,6 +258,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private var everReady = false
+    private var consoleLines = 0
+    /** When the current engine page started loading, for the loading screen's timer. */
+    val startedAt = MutableStateFlow(0L)
+
+    /** Lets the loading screen be set aside to show what the modeler itself is showing. */
+    val peek = MutableStateFlow(false)
 
     private suspend fun onEngineReady(b: Bridge) {
         everReady = true
@@ -259,6 +292,8 @@ class MainActivity : ComponentActivity() {
         web = null
         bridge.value = null
         everReady = false
+        consoleLines = 0
+        peek.value = false
         if (Engine.isReady(this)) startEngine()
     }
 
