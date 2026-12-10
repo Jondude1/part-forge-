@@ -52,6 +52,9 @@ android {
         abortOnError = true
         checkReleaseBuilds = true
         warningsAsErrors = false
+        // Print every issue in the build log, not only the first.
+        textReport = true
+        textOutput = file("stdout")
         disable += setOf("GradleDependency", "NewerVersionAvailable", "OldTargetApi", "AndroidGradlePluginVersion")
     }
     testOptions { unitTests.isReturnDefaultValues = true }

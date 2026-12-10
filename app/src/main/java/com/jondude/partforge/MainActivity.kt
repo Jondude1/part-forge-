@@ -326,6 +326,9 @@ class MainActivity : ComponentActivity() {
     }
     private var viewIndex = 0
 
+    // Lint flags any override of ComponentActivity.dispatchKeyEvent because androidx marks its own
+    // override restricted; overriding the platform Activity method is ordinary and supported.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val a = PenActions.match(event.keyCode, event.isShiftPressed)
         if (a != null && bridge.value?.ready?.value == true) {
