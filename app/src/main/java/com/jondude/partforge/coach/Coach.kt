@@ -2,7 +2,13 @@ package com.jondude.partforge.coach
 
 import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,7 +18,8 @@ import org.json.JSONObject
  * check Jon can run on the work.
  */
 object Coach {
-    data class Msg(val role: String, val text: String, val jpeg: ByteArray? = null) {
+    /** role is "user", "coach", "note", or "problem" (a failure, with the raw text in [details]). */
+    data class Msg(val role: String, val text: String, val jpeg: ByteArray? = null, val details: String? = null) {
         val fromJon get() = role == "user"
     }
     /** A step the coach gave Jon, with the check that "Check my work" runs. */
@@ -38,6 +45,25 @@ object Coach {
     fun clear() { messages.value = emptyList(); assignment.value = null }
 
     fun note(text: String) { messages.value = messages.value + Msg("note", text) }
+
+    private var turn: Job? = null
+    @Volatile private var stopAsked = false
+
+    /** Stops waiting for the coach's answer. */
+    fun stop() { stopAsked = true; turn?.cancel(CancellationException("Stopped")) }
+
+    /** Asks the brain and keeps [status] ticking, so a long wait shows it is still going. */
+    private suspend fun askWithClock(base: String, sys: String, work: List<Brain.Turn>): String = coroutineScope {
+        val clock = launch {
+            var s = 0
+            while (true) {
+                status.value = BrainErrors.waitLabel(base, s, Brain.asking)
+                delay(1000)
+                s++
+            }
+        }
+        try { Brain.ask(sys, work) } finally { clock.cancel() }
+    }
 
     private fun system(): String = """
 You are the modeling coach inside PartForge, an Android app on Jon's Samsung tablet. PartForge runs SolidCraft, an open-source parametric CAD program, and you sit in a side panel next to it. Jon is learning to design 3D-printable parts for an Anycubic Kobra S1 printer (a 250 mm cube build volume, 0.4 mm nozzle, PLA and PETG). Jon works with fingers and an S Pen.
@@ -100,6 +126,8 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
     suspend fun send(bridge: Bridge?, text: String, jpeg: ByteArray? = null) {
         if (busy.value) return
         busy.value = true
+        turn = coroutineContext[Job]
+        stopAsked = false
         messages.value = messages.value + Msg("user", text, jpeg)
         try {
             if (bridge == null || !bridge.ready.value) {
@@ -110,7 +138,7 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
             var modelingLeft = turnMode.maxModelingCommands
             var tookCheckpoint = false
             val sys = system()
-            val work = messages.value.filter { it.role != "note" }.takeLast(HISTORY)
+            val work = messages.value.filter { it.role == "user" || it.role == "coach" }.takeLast(HISTORY)
                 .map { Brain.Turn(it.role, it.text, it.jpeg) }.toMutableList()
             // Only the newest picture is sent again; older ones are described by their text.
             val lastImage = work.indexOfLast { it.jpeg != null }
@@ -118,8 +146,7 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
             work[work.size - 1] = work.last().copy(text = context(bridge) + "\nJon says: " + work.last().text)
 
             for (round in 0 until MAX_ROUNDS) {
-                status.value = if (round == 0) "Thinking" else "Working it through"
-                val raw = Brain.ask(sys, work)
+                val raw = askWithClock(if (round == 0) "Thinking" else "Working it through", sys, work)
                 val parsed = Protocol.parse(raw)
                 if (parsed.text.isNotBlank()) messages.value = messages.value + Msg("coach", parsed.text)
                 val tools = parsed.actions.filter { it.tool != "expect" }
@@ -196,9 +223,15 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
                 work += Brain.Turn("assistant", raw)
                 work += Brain.Turn("user", "[Results of your tools. Jon didn't write this.]\n$results\nCarry on. Reply to Jon when you're done; use more ACTION lines only if you still need them.", picture)
             }
+        } catch (e: CancellationException) {
+            note(if (stopAsked) "Stopped. Ask again whenever you're ready." else "The coach stopped because its panel closed. Ask again.")
+            throw e
+        } catch (e: BrainErrors.NoAnswer) {
+            messages.value = messages.value + Msg("problem", e.message ?: "The coach couldn't get an answer.", details = e.details)
         } catch (e: Exception) {
             note(e.message ?: "Something went wrong")
         } finally {
+            turn = null
             status.value = ""
             busy.value = false
         }

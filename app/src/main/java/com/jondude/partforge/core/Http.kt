@@ -7,7 +7,7 @@ import java.net.URL
 
 /** Small blocking HTTP helpers; call them from Dispatchers.IO. */
 object Http {
-    class HttpError(val code: Int, body: String) : IOException("HTTP $code: ${body.take(200)}")
+    class HttpError(val code: Int, val body: String) : IOException("HTTP $code: ${body.take(200)}")
 
     fun postJson(url: String, body: JSONObject, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 60_000): JSONObject {
         val conn = URL(url).openConnection() as HttpURLConnection

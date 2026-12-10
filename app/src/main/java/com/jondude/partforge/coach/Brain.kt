@@ -3,8 +3,10 @@ package com.jondude.partforge.coach
 import android.util.Base64
 import com.jondude.partforge.core.Http
 import com.jondude.partforge.core.Prefs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,26 +27,37 @@ object Brain {
 
     var lastRoute = ""
         private set
+    /** The AI being asked right now, for the waiting line. */
+    @Volatile var asking = ""
+        private set
 
-    suspend fun ask(system: String, turns: List<Turn>): String = withContext(Dispatchers.IO) {
+    // The request runs here, apart from the caller, so Stop ends the wait at once; the abandoned
+    // request finishes on its own time limit and its answer is dropped.
+    private val calls = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    suspend fun ask(system: String, turns: List<Turn>): String = calls.async { askNow(system, turns) }.await()
+
+    private fun askNow(system: String, turns: List<Turn>): String {
         val hasImage = turns.any { it.jpeg != null }
         val order = if (hasImage || Prefs.brainOrder == "claude") listOf("claude", "nexus") else listOf("nexus", "claude")
-        val errors = mutableListOf<String>()
+        val problems = mutableListOf<BrainErrors.Problem>()
         for (b in order) {
+            val name = if (b == "nexus") "Nexus" else "Claude"
+            if (if (b == "nexus") !nexusConfigured else !claudeConfigured) continue
+            asking = name
             try {
-                val r = when (b) {
-                    "nexus" -> if (nexusConfigured) nexus(system, turns) else null
-                    else -> if (claudeConfigured) claude(system, turns) else null
-                }
-                if (!r.isNullOrBlank()) { lastRoute = if (b == "nexus") "Nexus" else "Claude"; return@withContext r }
+                val r = if (b == "nexus") nexus(system, turns) else claude(system, turns)
+                if (r.isNotBlank()) { lastRoute = name; return r }
+                problems += BrainErrors.Problem(name, "$name sent back an empty answer.", "$name: empty answer")
             } catch (e: Exception) {
-                errors += (if (b == "nexus") "Nexus: " else "Claude: ") + (e.message ?: e.javaClass.simpleName).take(120)
+                val http = e as? Http.HttpError
+                problems += BrainErrors.explain(name, http?.code, http?.body.orEmpty(), e.javaClass.simpleName, e.message.orEmpty())
+            } finally {
+                asking = ""
             }
         }
-        throw IllegalStateException(
-            if (errors.isEmpty()) "No AI is set up yet. Add your Nexus address or a Claude API key in Settings."
-            else "I couldn't reach an AI. " + errors.joinToString("; ")
-        )
+        if (problems.isEmpty()) throw IllegalStateException("No AI is set up yet. Add your Nexus address or a Claude API key in Settings.")
+        throw BrainErrors.summary(problems, claudeConfigured, nexusConfigured)
     }
 
     private fun nexus(system: String, turns: List<Turn>): String {
@@ -54,7 +67,7 @@ object Brain {
             msgs.put(JSONObject().put("role", if (it.role == "user") "user" else "assistant").put("content", text))
         }
         val headers = if (Prefs.nexusToken.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer ${Prefs.nexusToken}")
-        val r = Http.postJson("${Prefs.atlasUrl}/atlas/ask-claude", JSONObject().put("messages", msgs), headers, 240_000)
+        val r = Http.postJson("${Prefs.atlasUrl}/atlas/ask-claude", JSONObject().put("messages", msgs), headers, BrainErrors.WAIT_MS + 15_000)
         return r.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
     }
 
@@ -81,7 +94,7 @@ object Brain {
             body.put("fallbacks", "default")
             headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
         }
-        val r = Http.postJson("https://api.anthropic.com/v1/messages", body, headers, 240_000)
+        val r = Http.postJson("https://api.anthropic.com/v1/messages", body, headers, BrainErrors.WAIT_MS)
         if (r.optString("stop_reason") == "refusal")
             throw IllegalStateException("Claude declined this request" + (r.optJSONObject("stop_details")?.optString("explanation")?.let { ": $it" } ?: ""))
         val content = r.optJSONArray("content") ?: return ""

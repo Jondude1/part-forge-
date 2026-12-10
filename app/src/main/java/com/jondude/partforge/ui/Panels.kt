@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -153,7 +156,11 @@ private fun CoachPanel(bridge: Bridge?, onTab: (PanelTab) -> Unit, onMeasure: ()
             }
             items(messages) { m -> Bubble(m) }
         }
-        if (busy) Text(status.ifBlank { "Thinking" } + "…", color = PF.blue, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
+        if (busy) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = PF.blue, strokeWidth = 2.dp)
+            Text(status.ifBlank { "Thinking" } + "…", color = PF.blue, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+            TextButton(onClick = { Coach.stop() }) { Text("Stop") }
+        }
         assignment?.let { a ->
             Card(Modifier.padding(vertical = 6.dp)) {
                 Text("Your step", color = PF.dim, fontSize = 12.sp)
@@ -188,6 +195,7 @@ private fun CoachPanel(bridge: Bridge?, onTab: (PanelTab) -> Unit, onMeasure: ()
 private fun Bubble(m: Coach.Msg) {
     when (m.role) {
         "note" -> Text(m.text, color = PF.dim, fontStyle = FontStyle.Italic, fontSize = 13.sp)
+        "problem" -> ProblemBubble(m)
         else -> {
             val mine = m.fromJon
             Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
@@ -199,6 +207,26 @@ private fun Bubble(m: Coach.Msg) {
                     if (m.jpeg != null) Text("Photo attached", color = PF.dim, fontSize = 12.sp)
                     Text(m.text, color = PF.text)
                 }
+            }
+        }
+    }
+}
+
+/** A failure in plain words, with the raw reply one tap away for when Jon wants to dig in. */
+@Composable
+private fun ProblemBubble(m: Coach.Msg) {
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth(0.9f)
+            .background(PF.orange.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+            .border(1.dp, PF.orange.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .padding(10.dp)
+    ) {
+        Text(m.text, color = PF.text)
+        if (!m.details.isNullOrBlank()) {
+            TextButton(onClick = { open = !open }) { Text(if (open) "Hide details" else "Show details", fontSize = 12.sp) }
+            if (open) SelectionContainer {
+                Text(m.details, color = PF.dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
             }
         }
     }
