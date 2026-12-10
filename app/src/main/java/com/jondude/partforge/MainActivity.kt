@@ -35,6 +35,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.jondude.partforge.coach.Coach
+import com.jondude.partforge.coach.Guide
 import com.jondude.partforge.core.Designs
 import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
@@ -88,6 +89,8 @@ class MainActivity : ComponentActivity() {
         container = FrameLayout(this)
         designs = Designs(File(filesDir, "designs"), File(filesDir, "autosave.json"))
         Coach.screenshot = { screenshot() }
+        Coach.guide = { args -> showGuide(args) }
+        Coach.hideGuideHook = { lifecycleScope.launch { showGuide(JSONObject().put("clear", true)) } }
         setContent { PartForgeTheme { AppScreen(this) } }
 
         Engine.refresh(this)
@@ -136,8 +139,9 @@ class MainActivity : ComponentActivity() {
         w.isFocusable = true
         w.isFocusableInTouchMode = true
 
-        // host.js bridges to Android; pen.js lets the S Pen draw sketch shapes on the part.
-        val hostJs = listOf("pf/host.js", "pf/pen.js").joinToString("\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
+        // host.js bridges to Android; pen.js lets the S Pen draw sketch shapes on the part; guide.js
+        // draws the coach's tap rings and ghost previews.
+        val hostJs = listOf("pf/host.js", "pf/pen.js", "pf/guide.js").joinToString("\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(w, "PFNative", setOf(EngineServer.ORIGIN)) { _, message, _, _, _ ->
                 message.data?.let { b.onMessage(it) }
@@ -251,6 +255,11 @@ class MainActivity : ComponentActivity() {
                     notice.value = m.optString("label")
                     lastPenShape.value = m.optString("label")
                 }
+            }
+        }
+        bridgeJobs += lifecycleScope.launch {
+            b.guide.collect { m ->
+                if (m.optString("cleared").isNotBlank() && guideRail.value.isEmpty()) Coach.guideOn.value = false
             }
         }
         bridgeJobs += lifecycleScope.launch {
@@ -393,6 +402,46 @@ class MainActivity : ComponentActivity() {
 
     /** Whether the large tool buttons show beside the modeler. */
     val toolRail = MutableStateFlow(Prefs.toolRail)
+    /** Tool rail buttons the coach is pointing at (tool ids); they glow until tapped. */
+    val guideRail = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Shows or takes down the coach's guide, and says what is showing, for the coach. */
+    suspend fun showGuide(args: JSONObject): String {
+        if (Guide.isClear(args)) {
+            guideRail.value = emptySet()
+            evalJs("window.__pfGuide && __pfGuide.clear()")
+            Coach.guideOn.value = false
+            return "cleared"
+        }
+        val labels = TabletSetup.TOOLS.associate { it.id to it.label }
+        val split = Guide.split(args, labels, toolRail.value)
+        guideRail.value = split.rail
+        var page: JSONObject? = null
+        if (split.page.length() > 0) {
+            val shown = evalJs("window.__pfGuide ? JSON.stringify(__pfGuide.show(${split.page})) : null")?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (shown == null && split.rail.isEmpty()) return "the modeler isn't ready, so nothing could be shown"
+            delay(900) // the page finds the buttons and projects the ghosts
+            page = evalJs("window.__pfGuide ? JSON.stringify(__pfGuide.state()) : null")?.let { runCatching { JSONObject(it) }.getOrNull() }
+            shown?.optJSONArray("errors")?.let { page?.put("errors", it) }
+            if (shown?.optBoolean("ok") == false && shown.optString("error").isNotBlank()) page?.put("errors", org.json.JSONArray().put(shown.optString("error")))
+        } else {
+            evalJs("window.__pfGuide && __pfGuide.clear()")
+        }
+        Coach.guideOn.value = split.rail.isNotEmpty() || page?.optBoolean("on") == true
+        Diag.line("coach guide: " + Guide.describe(page, split.rail, labels, split.notes))
+        return Guide.describe(page, split.rail, labels, split.notes)
+    }
+
+    /** Runs a script in the modeler's page and returns its result as text (a JSON string's contents). */
+    private suspend fun evalJs(script: String): String? {
+        val v = web ?: return null
+        val raw = suspendCancellableCoroutine<String?> { cont ->
+            try { v.evaluateJavascript(script) { cont.resume(it) } } catch (e: Exception) { cont.resume(null) }
+        }
+        if (raw == null || raw == "null" || raw == "undefined") return null
+        // evaluateJavascript hands back the value as JSON; a string comes quoted.
+        return runCatching { org.json.JSONArray("[$raw]").get(0).toString() }.getOrNull()
+    }
 
     /** Writes the design to the autosave file when it has changed. Returns the revision saved. */
     private suspend fun autosave(b: Bridge, lastRevision: Long): Long {
@@ -456,6 +505,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         Coach.screenshot = null
+        Coach.guide = null
+        Coach.hideGuideHook = null
         web?.destroy()
         web = null
         super.onDestroy()

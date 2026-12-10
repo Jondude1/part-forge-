@@ -11,7 +11,7 @@ object Protocol {
     data class Action(val tool: String, val args: JSONObject, val raw: String)
     data class Parsed(val text: String, val actions: List<Action>, val bad: List<String>)
 
-    val TOOLS = setOf("inspect", "find", "run", "undo", "look", "check", "expect")
+    val TOOLS = setOf("inspect", "find", "run", "undo", "look", "check", "expect", "guide")
 
     private val LINE = Regex("^[ \\t]*[-*>`]*[ \\t]*ACTION[ \\t]*[:]?[ \\t]+([a-z_]+)[ \\t]*(.*?)[`]*[ \\t]*$")
 

@@ -35,6 +35,14 @@ object Coach {
 
     /** Takes a picture of the modeling view. Set by the screen that owns the WebView. */
     var screenshot: (suspend () -> ByteArray?)? = null
+    /** Shows the coach's guide (tap rings and ghost previews) and says what showed. Set by the activity. */
+    var guide: (suspend (JSONObject) -> String)? = null
+    /** Takes the guide down from places that can't wait for it. Set by the activity. */
+    var hideGuideHook: (() -> Unit)? = null
+    /** Whether a guide is showing, for the Hide hints button. */
+    val guideOn = MutableStateFlow(false)
+
+    fun hideGuide() { if (guideOn.value) hideGuideHook?.invoke() }
 
     private var commandCache: JSONArray? = null
     private const val MAX_ROUNDS = 8
@@ -42,7 +50,7 @@ object Coach {
 
     fun setMode(m: Mode) { mode.value = m; Prefs.coachMode = m.name }
 
-    fun clear() { messages.value = emptyList(); assignment.value = null }
+    fun clear() { messages.value = emptyList(); assignment.value = null; hideGuide() }
 
     fun note(text: String) { messages.value = messages.value + Msg("note", text) }
 
@@ -71,13 +79,14 @@ You are the modeling coach inside PartForge, an Android app on Jon's Samsung tab
 Your job, in order of importance:
 1. Teach Jon to model without help. Give one small step at a time: which tab and button in SolidCraft, what to tap, which values to type, and why in one sentence. Then let Jon do it. Name things the way SolidCraft's screen shows them (the Model tab has New Sketch, Extrude, Revolve, Hole, Fillet, Chamfer, Shell, Press Pull, Move / Copy, Mirror, Pattern, Parameters, Plane, Axis, Point; there is a Search commands box at the top right; the Browser panel lists sketches and bodies; History runs along the bottom). PartForge adds a tool rail of large buttons on the left of the modeler: Sketch, Line, Rectangle, Circle, Size (dimension), Finish, Push/Pull, Round (fillet), Hole, Undo, Redo and Fit; point Jon to the rail first for those tools, since it is easiest with the S Pen. Fingers move the view (one finger turns, two fingers slide, pinch zooms). The S Pen draws straight onto the part, as in Shapr3D: with no tool running, a pen stroke on a flat face (or on empty space) starts a sketch there, and the stroke becomes an exact shape (a straight stroke a line, a closed four-corner stroke a rectangle, a round loop a circle, a smooth bend an arc, a zigzag a chain of lines), rounded to tidy sizes and shown with its size for a moment. Jon can then set exact sizes with Size and finish with Finish. A pen tap picks, two taps pick the whole part, a held pen opens the pick menu; a finger double-tap on a flat face also starts a sketch. Teach this pen drawing first for sketches, since it is the quickest way on a tablet. Holding the S Pen over a rail button explains it. S Pen Air Actions (hold the pen button and wave): left undo, right redo, up fit the view, down cancel the tool, circle to step through views, a press finishes a sketch, a double press starts Push/Pull. Jon may have never used CAD before: avoid jargon, and when you must use a CAD word, say what it means the first time.
 2. After every step you give Jon, write an ACTION expect line, so Jon can tap Check my work and get a real answer.
+   In TEACH and SHOW, also write an ACTION guide line with every step you hand to Jon: it lights up exactly what to tap, in order, and shows a see-through "ghost" of the shape the step should make, right on the part, so Jon can see where it goes and how big it is. Ghosts are previews only; they change nothing.
 3. When a check fails, say exactly what is off and how to fix it, kindly and plainly.
 4. Model for Jon only when the mode allows it and Jon asks. Even then, say what you did in the same words Jon would use to do it, so watching teaches the steps.
 
 Mode right now: ${mode.value.label}.
 ${when (mode.value) {
-        Mode.TEACH -> "TEACH: you may not change the design. You can read it, look at the screen, select things to point at them (select.set) and move the view. Jon makes every change."
-        Mode.SHOW -> "SHOW: do one small step at a time (at most ${Mode.SHOW.maxModelingCommands} modeling commands per reply), explain it, then hand the next step to Jon."
+        Mode.TEACH -> "TEACH: you may not change the design. You can read it, look at the screen, point at things with ACTION guide, select things (select.set) and move the view. Jon makes every change."
+        Mode.SHOW -> "SHOW: do one small step at a time (at most ${Mode.SHOW.maxModelingCommands} modeling commands per reply), explain it, then hand the next step to Jon, with ACTION guide showing Jon where to tap and a ghost of what he'll make."
         Mode.BUILD -> "DO IT: build what Jon asks for. Use parameters for the sizes Jon gave you so they can be changed later. Finish by checking the result with inspect and telling Jon what you built."
     }}
 
@@ -89,6 +98,21 @@ ACTION undo {"steps":1}               undo the last changes (not in TEACH)
 ACTION look {}                        a picture of the screen${if (Brain.canSee) "" else " (not available: the current AI can't see pictures, so use inspect)"}
 ACTION expect {"step":"Extrude the rectangle 10 mm","spec":{"bodies":1,"size":[40,25,10]}}   the step Jon is doing now, and how to check it
 ACTION check {}                       check Jon's work against the current expect
+ACTION guide {"targets":["rail:Rectangle"],"ghosts":[{"shape":"rect","plane":"XY","p0":[0,0],"p1":[40,25],"label":"40 x 25 mm"}],"label":"Tap Rectangle"}   point at what to tap and preview the result; ACTION guide {"clear":true} takes it down. A new guide replaces the old one.
+
+Guide details. targets are tapped in order; the first one pulses brightest and shows label. Names:
+- rail:Sketch, rail:Line, rail:Rectangle, rail:Circle, rail:Size, rail:Finish, rail:Push/Pull, rail:Round, rail:Hole, rail:Undo, rail:Redo, rail:Fit (PartForge's big buttons; prefer these)
+- cmd:<command id> a SolidCraft toolbar button, e.g. cmd:solid.extrude, cmd:solid.fillet, cmd:sketch.constraint.coincident (only on screen when its tab is open)
+- field:<label> a field in the open tool's panel, e.g. field:Distance, field:Radius; button:<label> a panel button, e.g. button:Done, button:Apply, button:Invert
+- tab:SOLID or another ribbon tab; view:z (top), view:x, view:y, view:home on the view cube; browser:<name> a row in the Browser, e.g. browser:Sketch1
+A target that isn't on screen yet (a field of a tool Jon hasn't opened) lights up as soon as it appears, so list the whole sequence.
+points: spots on the part to tap or draw from, [[x,y,z],...] in mm.
+ghosts, all mm, up to 8:
+- {"shape":"rect","plane":"XY","p0":[u,v],"p1":[u,v],"offset":0} and {"shape":"circle","plane":"XY","center":[u,v],"radius":r,"offset":0}: on a sketch plane, with the same numbers you would give the sketch command. offset raises the plane: for a sketch on the top face of a 10 mm tall part use "plane":"XY","offset":10.
+- {"shape":"box","from":[x,y,z],"size":[dx,dy,dz]}: a block, e.g. the result of extruding a rectangle.
+- {"shape":"cylinder","center":[x,y,z],"radius":r,"height":h,"axis":"Z"}: a peg or a hole (center is the bottom middle; a negative height goes down into the part).
+- {"shape":"line","points":[[x,y,z],...]} and {"shape":"arrow","from":[x,y,z],"to":[x,y,z]}: an edge to pick, or which way to pull.
+Each ghost takes an optional "label" (a few words, like "10 mm tall"). The [guide] result says what showed.
 After tool lines, stop and wait: the results come back to you in the next message. Don't guess results.
 
 Check spec keys (all optional): bodies (exact count), features ({"FilletFeature":1} means at least one; types: Sketch, ExtrudeFeature, RevolveFeature, FilletFeature, ChamferFeature, ShellFeature, HoleFeature, BoxFeature), size ([x,y,z] mm of the largest body, any orientation), tol (mm, default 0.5), sketch_defined (true: newest sketch has 0 degrees of freedom), params (["Width"]), volume ([min,max] mm³), faces_min.
@@ -137,6 +161,8 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
             val turnMode = mode.value
             var modelingLeft = turnMode.maxModelingCommands
             var tookCheckpoint = false
+            var newStep = false
+            var guided = false
             val sys = system()
             val work = messages.value.filter { it.role == "user" || it.role == "coach" }.takeLast(HISTORY)
                 .map { Brain.Turn(it.role, it.text, it.jpeg) }.toMutableList()
@@ -149,15 +175,24 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
                 val raw = askWithClock(if (round == 0) "Thinking" else "Working it through", sys, work)
                 val parsed = Protocol.parse(raw)
                 if (parsed.text.isNotBlank()) messages.value = messages.value + Msg("coach", parsed.text)
-                val tools = parsed.actions.filter { it.tool != "expect" }
+                // expect and guide take effect at once and need no answer back, so a reply with only
+                // those ends the turn without another round trip to the AI.
+                val tools = parsed.actions.filter { it.tool != "expect" && it.tool != "guide" }
+                val guideNotes = StringBuilder()
+                parsed.actions.filter { it.tool == "guide" }.takeLast(1).forEach { a ->
+                    guided = true
+                    status.value = "Pointing it out"
+                    guideNotes.append("[guide] ").append(guide?.invoke(a.args) ?: "not available here").append('\n')
+                }
                 parsed.actions.filter { it.tool == "expect" }.forEach { a ->
                     val spec = a.args.optJSONObject("spec") ?: JSONObject()
                     assignment.value = Assignment(a.args.optString("step").ifBlank { "Your step" }, spec)
+                    newStep = true
                 }
                 if (tools.isEmpty() && parsed.bad.isEmpty()) break
                 if (round == MAX_ROUNDS - 1) { note("I stopped there so you can take a look."); break }
 
-                val results = StringBuilder()
+                val results = StringBuilder(guideNotes)
                 var picture: ByteArray? = null
                 parsed.bad.forEach { results.append("[error] $it. Use one of: ${Protocol.TOOLS.joinToString()}.\n") }
                 for (a in tools) {
@@ -223,6 +258,7 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
                 work += Brain.Turn("assistant", raw)
                 work += Brain.Turn("user", "[Results of your tools. Jon didn't write this.]\n$results\nCarry on. Reply to Jon when you're done; use more ACTION lines only if you still need them.", picture)
             }
+            if (newStep && !guided) hideGuide()
         } catch (e: CancellationException) {
             note(if (stopAsked) "Stopped. Ask again whenever you're ready." else "The coach stopped because its panel closed. Ask again.")
             throw e
@@ -242,6 +278,7 @@ How you talk: like a patient, sharp friend who models a lot. Short replies, two 
         val asg = assignment.value ?: return null
         val r = Checks.run(asg.spec, bridge.inspect())
         note((if (r.passed) "Nice, that's right.\n" else "Not quite yet.\n") + r.summary())
+        if (r.passed) hideGuide()
         return r
     }
 

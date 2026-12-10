@@ -2,7 +2,13 @@ package com.jondude.partforge.ui
 
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -540,6 +546,7 @@ private fun toolIcon(id: String): ImageVector = when (id) {
 @Composable
 private fun ToolRail(act: MainActivity, onHelp: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val pointed by act.guideRail.collectAsState()
     Column(
         Modifier.width(76.dp).fillMaxHeight().background(PF.panel).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -548,8 +555,13 @@ private fun ToolRail(act: MainActivity, onHelp: () -> Unit) {
             if (i == 6 || i == 9) HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 12.dp), color = PF.line)
             RailButton(
                 toolIcon(t.id), t.label,
+                glow = t.id in pointed,
                 onHint = { show -> if (show) act.hint.value = "${t.label}: ${t.hint}" else if (act.hint.value?.startsWith("${t.label}:") == true) act.hint.value = null },
-                onClick = { act.hint.value = null; scope.launch { act.runTool(t) } }
+                onClick = {
+                    act.hint.value = null
+                    if (t.id in pointed) act.guideRail.value = pointed - t.id
+                    scope.launch { act.runTool(t) }
+                }
             )
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 12.dp), color = PF.line)
@@ -563,13 +575,20 @@ private fun ToolRail(act: MainActivity, onHelp: () -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RailButton(icon: ImageVector, label: String, onHint: (Boolean) -> Unit, onClick: () -> Unit) {
+private fun RailButton(icon: ImageVector, label: String, glow: Boolean = false, onHint: (Boolean) -> Unit, onClick: () -> Unit) {
     var hovering by remember { mutableStateOf(false) }
+    // The coach is pointing at this button: a pulsing amber ring, like the rings in the modeler.
+    val pulse = if (glow) rememberInfiniteTransition(label = "glow").animateFloat(
+        0.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "glow"
+    ).value else 0f
     LaunchedEffect(hovering) {
         if (hovering) { delay(450); onHint(true) } else onHint(false)
     }
     Column(
-        Modifier.width(68.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.width(68.dp)
+            .then(if (glow) Modifier.border((2 + 2 * pulse).dp, PF.amber.copy(alpha = pulse), RoundedCornerShape(10.dp)) else Modifier)
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (glow) Modifier.background(PF.amber.copy(alpha = 0.12f * pulse)) else Modifier)
             .pointerInput(label) {
                 awaitPointerEventScope {
                     while (true) {

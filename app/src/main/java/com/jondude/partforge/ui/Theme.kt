@@ -14,6 +14,8 @@ object PF {
     val dim = Color(0xFF9AA4B2)
     val blue = Color(0xFF4EA3F0)
     val orange = Color(0xFFFF8A3D)
+    /** The coach's "tap here" rings, the same amber as in the modeler. */
+    val amber = Color(0xFFFFB84D)
     val good = Color(0xFF5CC98A)
     val bad = Color(0xFFF06A6A)
 }

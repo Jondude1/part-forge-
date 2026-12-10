@@ -35,6 +35,8 @@ class Bridge(private val web: WebView, private val exportDir: File) {
 
     /** What the S Pen just drew (assets/pf/pen.js): label, command, params, or error. */
     val pen = MutableSharedFlow<JSONObject>(extraBufferCapacity = 8)
+    /** Taps on the coach's guide rings and the guide finishing (assets/pf/guide.js). */
+    val guide = MutableSharedFlow<JSONObject>(extraBufferCapacity = 8)
 
     /** Every message from host.js, on the main thread. */
     fun onMessage(raw: String) {
@@ -46,6 +48,10 @@ class Bridge(private val web: WebView, private val exportDir: File) {
             "pen" -> {
                 Diag.line("pen drew: " + m.optString("label").ifBlank { m.optString("what") } + m.optString("error").let { if (it.isBlank()) "" else " (failed: $it)" })
                 pen.tryEmit(m)
+            }
+            "guide" -> {
+                Diag.line("guide: " + (m.optString("tapped").ifBlank { null }?.let { "tapped $it" } ?: "cleared ${m.optString("cleared")}"))
+                guide.tryEmit(m)
             }
             "crash" -> {
                 Diag.line("crash: " + m.optString("msg"))

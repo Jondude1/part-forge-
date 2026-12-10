@@ -118,6 +118,7 @@ private fun CoachPanel(bridge: Bridge?, onTab: (PanelTab) -> Unit, onMeasure: ()
     val mode by Coach.mode.collectAsState()
     val assignment by Coach.assignment.collectAsState()
     val checkpoint by Coach.checkpoint.collectAsState()
+    val guideOn by Coach.guideOn.collectAsState()
     var input by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
@@ -177,6 +178,7 @@ private fun CoachPanel(bridge: Bridge?, onTab: (PanelTab) -> Unit, onMeasure: ()
         Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { send("What should I do next?") }, enabled = !busy) { Text("Next step?", fontSize = 12.sp) }
             OutlinedButton(onClick = onMeasure) { Text("Measure a thing", fontSize = 12.sp) }
+            if (guideOn) TextButton(onClick = { Coach.hideGuide() }) { Text("Hide hints", fontSize = 12.sp) }
             if (messages.isNotEmpty()) TextButton(onClick = { Coach.clear() }, enabled = !busy) { Text("New chat", fontSize = 12.sp) }
         }
         Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
