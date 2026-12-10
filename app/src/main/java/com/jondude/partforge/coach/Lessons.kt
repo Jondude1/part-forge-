@@ -17,15 +17,15 @@ object Lessons {
 
     val all: List<Lesson> = listOf(
         Lesson("move", "Find your way around", "Moving the view is half of modeling. Get this in your fingers first.", listOf(
-            Step("Orbit, pan and zoom", "Drag one finger on the empty space to spin the view. Drag two fingers to slide it. Pinch to zoom. Tap the Home button next to the axis cube to get back to the start."),
+            Step("Orbit, pan and zoom", "Drag one finger on the empty space to spin the view. Drag two fingers to slide it. Pinch to zoom. Tap Fit on the tool rail at the left to bring the whole part back into view."),
             Step("Use the view cube", "Tap the Z on the axis cube in the top right to look straight down, then the X and Y. These are the front, top and side views you'll use to check your work."),
-            Step("Undo is your friend", "Every change can be undone with the curved arrow at the top, and redone with the one next to it. Nothing you try here can break anything.")
+            Step("Undo is your friend", "Every change can be undone with Undo on the tool rail, and brought back with Redo. With Air Actions on, wave the S Pen left to undo. Nothing you try here can break anything.")
         ), freshStart = true),
         Lesson("sketch", "Your first sketch", "Every solid part starts as a flat drawing. A good sketch has exact sizes, so the part does too.", listOf(
-            Step("Start a sketch on the floor", "On the Model tab, tap New Sketch, then tap the flat XY plane (the floor). The view turns to look straight down at it.", """{"features":{"Sketch":1}}"""),
-            Step("Draw a rectangle", "Pick the Rectangle tool on the Sketch ribbon. Tap one corner on the origin dot, then tap the opposite corner anywhere. Size doesn't matter yet. $SEARCH"),
-            Step("Give it exact sizes", "Pick the Dimension tool. Tap the bottom line and type 40, then tap a side line and type 25. Once the sketch is fully defined (no degrees of freedom left), nothing in it can move by accident.", """{"sketch_defined":true}"""),
-            Step("Finish the sketch", "Tap Finish Sketch. Your rectangle is now ready to become a solid.")
+            Step("Start a sketch on the floor", "Tap Sketch on the tool rail at the left, then tap the flat XY plane (the floor). The view turns to look straight down at it.", """{"features":{"Sketch":1}}"""),
+            Step("Draw a rectangle", "Tap Rectangle on the tool rail. Tap one corner on the origin dot, then tap the opposite corner anywhere. Size doesn't matter yet. $SEARCH"),
+            Step("Give it exact sizes", "Tap Size on the tool rail. Tap the bottom line and type 40, then tap a side line and type 25. Once the sketch is fully defined (no degrees of freedom left), nothing in it can move by accident.", """{"sketch_defined":true}"""),
+            Step("Finish the sketch", "Tap Finish on the tool rail. Your rectangle is now ready to become a solid.")
         ), freshStart = true),
         Lesson("extrude", "Pull it into 3D", "Extrude lifts a closed sketch straight up into a solid block.", listOf(
             Step("Extrude 10 mm", "On the Model tab, tap Extrude, tap inside the rectangle, set the distance to 10 and confirm.", """{"bodies":1,"size":[40,25,10]}"""),

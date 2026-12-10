@@ -11,6 +11,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import android.view.PixelCopy
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -36,6 +40,7 @@ import com.jondude.partforge.core.Prefs
 import com.jondude.partforge.engine.Bridge
 import com.jondude.partforge.engine.Diag
 import com.jondude.partforge.engine.TabletSetup
+import com.jondude.partforge.engine.PenActions
 import com.jondude.partforge.engine.Engine
 import com.jondude.partforge.engine.EngineServer
 import com.jondude.partforge.ui.AppScreen
@@ -270,7 +275,8 @@ class MainActivity : ComponentActivity() {
         everReady = true
         runCatching { b.request("ui.home", JSONObject().put("open", false)) }
         applyTablet(b)
-        if (!Prefs.gesturesSeen) showGestures.value = true
+        if (!Prefs.welcomed) showWelcome.value = true
+        else if (!Prefs.gesturesSeen) showGestures.value = true
         // Bring back the design that was on screen when PartForge last stopped or crashed.
         val empty = runCatching { (b.inspect(false).optJSONArray("timeline")?.length() ?: 0) == 0 }.getOrDefault(false)
         val last = designs.lastAutosave()
@@ -299,6 +305,51 @@ class MainActivity : ComponentActivity() {
             }
             .onFailure { toolError.value = "${t.label}: ${it.message}" }
     }
+
+    /** Runs an S Pen Air Action or its keyboard shortcut, and says on screen what it did. */
+    suspend fun runPenAction(a: PenActions.Action) {
+        val b = bridge.value ?: return
+        when (a.kind) {
+            PenActions.Kind.TOOL -> { notice.value = a.label; runTool(TabletSetup.Tool(a.command, a.label)) }
+            PenActions.Kind.CANCEL -> {
+                notice.value = a.label
+                runCatching { b.request("ui.cancel") }.onFailure { Diag.line("cancel failed: ${it.message}") }
+            }
+            PenActions.Kind.VIEW_NEXT, PenActions.Kind.VIEW_PREVIOUS -> {
+                viewIndex = PenActions.stepView(viewIndex, if (a.kind == PenActions.Kind.VIEW_NEXT) 1 else -1)
+                val (view, name) = PenActions.VIEWS[viewIndex]
+                notice.value = name
+                runCatching { b.execute("view.apply", JSONObject().put("view", view)) }
+                    .onFailure { toolError.value = "$name: ${it.message}" }
+            }
+        }
+    }
+    private var viewIndex = 0
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val a = PenActions.match(event.keyCode, event.isShiftPressed)
+        if (a != null && bridge.value?.ready?.value == true) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) lifecycleScope.launch { runPenAction(a) }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Lists PartForge's keys on the keyboard shortcut screen (Search or Meta + / on a Samsung keyboard). */
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        val items = PenActions.ALL.map { a ->
+            KeyboardShortcutInfo(a.label, a.keyCode, if (a.shift) KeyEvent.META_SHIFT_ON else 0)
+        }
+        data.add(KeyboardShortcutGroup(getString(R.string.app_name), items))
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+    }
+
+    /** A short note of what an S Pen action just did, shown for a moment. */
+    val notice = MutableStateFlow<String?>(null)
+    /** A plain-words explanation of a tool, shown while the S Pen hovers over it or after a long press. */
+    val hint = MutableStateFlow<String?>(null)
+    /** The first-run welcome for someone who has never used CAD. */
+    val showWelcome = MutableStateFlow(false)
 
     /** The gesture guide, shown once when the modeler first opens and from Settings. */
     val showGestures = MutableStateFlow(false)

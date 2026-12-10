@@ -47,21 +47,33 @@ object TabletSetup {
     }
 
     /** One tool on PartForge's tool rail. Tapping it presses SolidCraft's own button for [id]. */
-    data class Tool(val id: String, val label: String)
+    data class Tool(val id: String, val label: String, val hint: String = "")
 
     /** The few tools most parts need, in the order a part is usually made. */
     val TOOLS = listOf(
-        Tool("sketch.create", "Sketch"),
-        Tool("sketch.line", "Line"),
-        Tool("sketch.rectangle.two_point", "Rectangle"),
-        Tool("sketch.circle.center", "Circle"),
-        Tool("sketch.dimension", "Size"),
-        Tool("sketch.finish", "Finish"),
-        Tool("solid.press_pull", "Push/Pull"),
-        Tool("solid.fillet", "Round"),
-        Tool("solid.hole", "Hole"),
-        Tool("edit.undo", "Undo"),
-        Tool("edit.redo", "Redo"),
-        Tool("view.fit", "Fit"),
+        Tool("sketch.create", "Sketch",
+            "Start a flat drawing. Tap a flat face of your part, or one of the three planes, to draw on it."),
+        Tool("sketch.line", "Line",
+            "Draw straight lines. Tap where a line starts, then where it ends. Keep tapping to draw connected lines."),
+        Tool("sketch.rectangle.two_point", "Rectangle",
+            "Draw a rectangle. Tap one corner, then the opposite corner. Set its exact size with Size afterwards."),
+        Tool("sketch.circle.center", "Circle",
+            "Draw a circle. Tap its center, then tap again to set how big it is."),
+        Tool("sketch.dimension", "Size",
+            "Give a line or circle an exact size. Tap it, then type the size in millimeters."),
+        Tool("sketch.finish", "Finish",
+            "Done drawing. Leaves the sketch, ready to turn into a solid with Push/Pull."),
+        Tool("solid.press_pull", "Push/Pull",
+            "Make it 3D. Tap a closed shape or a face, then drag or type a distance to pull it out or push it in."),
+        Tool("solid.fillet", "Round",
+            "Round off sharp edges. Tap the edges to round, then type how big the rounding is."),
+        Tool("solid.hole", "Hole",
+            "Add a hole. Tap where it goes on a face, then set its size. It can go all the way through."),
+        Tool("edit.undo", "Undo",
+            "Take back the last change. Nothing you try can break your part."),
+        Tool("edit.redo", "Redo",
+            "Bring back a change you took back."),
+        Tool("view.fit", "Fit",
+            "Zoom so the whole part fits on the screen."),
     )
 }

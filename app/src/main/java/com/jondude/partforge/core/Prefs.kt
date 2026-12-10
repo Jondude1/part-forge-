@@ -38,6 +38,7 @@ object Prefs {
     var twistTurns: Boolean get() = sp.getBoolean("twistTurns", false); set(v) = sp.edit().putBoolean("twistTurns", v).apply()
     var penButton: String get() = s("penButton", "MENU"); set(v) = put("penButton", v)
     var toolRail: Boolean get() = sp.getBoolean("toolRail", true); set(v) = sp.edit().putBoolean("toolRail", v).apply()
+    var welcomed: Boolean get() = sp.getBoolean("welcomed", false); set(v) = sp.edit().putBoolean("welcomed", v).apply()
     var gesturesSeen: Boolean get() = sp.getBoolean("gesturesSeen", false); set(v) = sp.edit().putBoolean("gesturesSeen", v).apply()
     val tablet: com.jondude.partforge.engine.TabletSetup.Options
         get() = com.jondude.partforge.engine.TabletSetup.Options(

@@ -3,6 +3,12 @@ package com.jondude.partforge.ui
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import com.jondude.partforge.engine.PenActions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -128,6 +134,9 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
     val rail by act.toolRail.collectAsState()
     val toolError by act.toolError.collectAsState()
     val gestures by act.showGestures.collectAsState()
+    val welcome by act.showWelcome.collectAsState()
+    val notice by act.notice.collectAsState()
+    val hint by act.hint.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
@@ -138,36 +147,55 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
             onPanel = { panelOpen = !panelOpen; Prefs.panelOpen = panelOpen }
         )
         UpdateBanner(act)
-        Row(Modifier.fillMaxSize()) {
-            if (isReady && rail) ToolRail(act, onHelp = { act.showGestures.value = true })
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-                    (act.container.parent as? ViewGroup)?.removeView(act.container)
-                    act.container
-                })
-                if (gone) {
-                    Overlay("The modeler stopped, most likely because the tablet ran short of memory. Reloading brings back your design as it was up to 15 seconds ago.") {
-                        Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // In split screen, a pop-up window or a narrow DeX window, the panel slides over the
+            // modeler instead of squeezing it.
+            val narrow = maxWidth < 840.dp
+            val panelWidth = if (narrow) minOf(400.dp, maxWidth * 0.85f) else 400.dp
+            Row(Modifier.fillMaxSize()) {
+                if (isReady && rail) ToolRail(act, onHelp = { act.showGestures.value = true })
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    AndroidView(modifier = Modifier.fillMaxSize(), factory = {
+                        (act.container.parent as? ViewGroup)?.removeView(act.container)
+                        act.container
+                    })
+                    if (gone) {
+                        Overlay("The modeler stopped, most likely because the tablet ran short of memory. Reloading brings back your design as it was up to 15 seconds ago.") {
+                            Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
+                        }
+                    } else if (crash != null) {
+                        Overlay("The modeler hit an error and stopped: $crash. Reloading brings back your design as it was up to 15 seconds ago.") {
+                            Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
+                        }
+                    } else if (!isReady) {
+                        StartingOverlay(act)
                     }
-                } else if (crash != null) {
-                    Overlay("The modeler hit an error and stopped: $crash. Reloading brings back your design as it was up to 15 seconds ago.") {
-                        Button(onClick = { act.reloadEngine() }) { Text("Reload the modeler") }
+                    hint?.let { text ->
+                        LaunchedEffect(text) { delay(6000); if (act.hint.value == text) act.hint.value = null }
+                        Bubble(text, Modifier.align(Alignment.TopStart).padding(12.dp).widthIn(max = 360.dp)) { act.hint.value = null }
                     }
-                } else if (!isReady) {
-                    StartingOverlay(act)
+                    toolError?.let { msg ->
+                        LaunchedEffect(msg) { delay(4000); act.toolError.value = null }
+                        Bubble(msg, Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp)) { act.toolError.value = null }
+                    }
+                    notice?.let { msg ->
+                        LaunchedEffect(msg) { delay(1500); act.notice.value = null }
+                        Bubble(msg, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) { act.notice.value = null }
+                    }
+                    if (narrow) {
+                        AnimatedVisibility(panelOpen, Modifier.align(Alignment.CenterEnd)) {
+                            Surface(color = PF.panel, shadowElevation = 12.dp, modifier = Modifier.width(panelWidth).fillMaxHeight()) {
+                                SidePanel(act, bridge, tab, onTab, onMeasure)
+                            }
+                        }
+                    }
                 }
-                toolError?.let { msg ->
-                    LaunchedEffect(msg) { delay(4000); act.toolError.value = null }
-                    Surface(
-                        color = PF.panel, shape = RoundedCornerShape(10.dp), shadowElevation = 4.dp,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 16.dp, end = 16.dp)
-                            .clickable { act.toolError.value = null }
-                    ) { Text(msg, color = PF.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
-                }
-            }
-            AnimatedVisibility(panelOpen) {
-                Box(Modifier.width(400.dp).fillMaxHeight().background(PF.panel)) {
-                    SidePanel(act, bridge, tab, onTab, onMeasure)
+                if (!narrow) {
+                    AnimatedVisibility(panelOpen) {
+                        Box(Modifier.width(panelWidth).fillMaxHeight().background(PF.panel)) {
+                            SidePanel(act, bridge, tab, onTab, onMeasure)
+                        }
+                    }
                 }
             }
         }
@@ -181,7 +209,16 @@ private fun Workspace(act: MainActivity, tab: PanelTab, onTab: (PanelTab) -> Uni
             text = { Text("I reopened \"$name\" from the last time PartForge was running.") }
         )
     }
-    if (gestures && isReady) GestureGuide(onDismiss = { act.showGestures.value = false; Prefs.gesturesSeen = true })
+    if (welcome && isReady) Welcome(
+        onFirstPart = {
+            act.showWelcome.value = false; Prefs.welcomed = true
+            Prefs.lessonId = "move"; Prefs.lessonStep = 0
+            panelOpen = true; Prefs.panelOpen = true; onTab(PanelTab.LEARN)
+            act.showGestures.value = true
+        },
+        onExplore = { act.showWelcome.value = false; Prefs.welcomed = true; act.showGestures.value = true }
+    )
+    if (gestures && isReady && !welcome) GestureGuide(onDismiss = { act.showGestures.value = false; Prefs.gesturesSeen = true })
     newFile?.let { f -> FileReadyDialog(act, f, onDismiss = { act.newFile.value = null }) }
     if (exporting && bridge != null) ExportDialog(act, bridge!!, onDismiss = { exporting = false })
     if (saving && bridge != null) SaveDialog(act, bridge!!, onDismiss = { saving = false })
@@ -509,23 +546,80 @@ private fun ToolRail(act: MainActivity, onHelp: () -> Unit) {
     ) {
         TabletSetup.TOOLS.forEachIndexed { i, t ->
             if (i == 6 || i == 9) HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 12.dp), color = PF.line)
-            RailButton(toolIcon(t.id), t.label) { scope.launch { act.runTool(t) } }
+            RailButton(
+                toolIcon(t.id), t.label,
+                onHint = { show -> if (show) act.hint.value = "${t.label}: ${t.hint}" else if (act.hint.value?.startsWith("${t.label}:") == true) act.hint.value = null },
+                onClick = { act.hint.value = null; scope.launch { act.runTool(t) } }
+            )
         }
         HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 12.dp), color = PF.line)
-        RailButton(Icons.AutoMirrored.Outlined.HelpOutline, "Gestures", onHelp)
+        RailButton(Icons.AutoMirrored.Outlined.HelpOutline, "Gestures", onHint = {}, onClick = onHelp)
     }
 }
 
+/**
+ * One rail button. Holding the S Pen over it for a moment, or pressing and holding it, explains the
+ * tool in plain words, so someone who has never used CAD can find their way without a manual.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RailButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun RailButton(icon: ImageVector, label: String, onHint: (Boolean) -> Unit, onClick: () -> Unit) {
+    var hovering by remember { mutableStateOf(false) }
+    LaunchedEffect(hovering) {
+        if (hovering) { delay(450); onHint(true) } else onHint(false)
+    }
     Column(
-        Modifier.width(68.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 8.dp)
+        Modifier.width(68.dp).clip(RoundedCornerShape(10.dp))
+            .pointerInput(label) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        when (e.type) {
+                            PointerEventType.Enter -> hovering = true
+                            PointerEventType.Exit -> hovering = false
+                        }
+                    }
+                }
+            }
+            .combinedClickable(onClick = onClick, onLongClick = { onHint(true) }, onLongClickLabel = "Explain $label")
+            .padding(vertical = 8.dp)
             .semantics(mergeDescendants = true) {},
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, contentDescription = null, tint = PF.text, modifier = Modifier.size(28.dp))
         Text(label, color = PF.dim, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
     }
+}
+
+/** A small floating note over the modeler. Tapping it closes it. */
+@Composable
+private fun Bubble(text: String, modifier: Modifier, onClose: () -> Unit) {
+    Surface(
+        color = PF.panel, shape = RoundedCornerShape(10.dp), shadowElevation = 4.dp,
+        modifier = modifier.clickable(onClick = onClose)
+    ) { Text(text, color = PF.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
+}
+
+/** The first thing someone new sees: what PartForge does and one clear way to start. */
+@Composable
+private fun Welcome(onFirstPart: () -> Unit, onExplore: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onExplore,
+        confirmButton = { Button(onClick = onFirstPart) { Text("Make my first part") } },
+        dismissButton = { TextButton(onClick = onExplore) { Text("Just look around") } },
+        title = { Text("Welcome to PartForge") },
+        text = {
+            Column {
+                Text("Design parts for your 3D printer, even if you have never used CAD before.", color = PF.text)
+                Text(
+                    "Short lessons walk you through a real part one step at a time, and check your work as you go. " +
+                        "The coach in the side panel can answer questions, point at things on screen, or build a part for you.",
+                    color = PF.dim, modifier = Modifier.padding(top = 10.dp)
+                )
+                Text("Hold the S Pen over any tool on the left to see what it does.", color = PF.dim, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+    )
 }
 
 /** How fingers and the S Pen work in the modeler. */
@@ -539,6 +633,7 @@ private fun GestureGuide(onDismiss: () -> Unit) {
         "Double-tap a flat face" to "starts a sketch on it",
         "S Pen" to "draws and picks, and shows where it will land while it hovers",
         "S Pen side button" to "does what you chose in Settings, the menu at first",
+        "Hold the S Pen over a tool" to "explains what the tool does",
         "Your palm" to "is ignored while the S Pen is on the screen",
     )
     AlertDialog(
@@ -546,15 +641,25 @@ private fun GestureGuide(onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
         title = { Text("Fingers move the view, the S Pen draws") },
         text = {
-            Column {
-                rows.forEach { (k, v) ->
-                    Row(Modifier.padding(vertical = 4.dp)) {
-                        Text(k, color = PF.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(170.dp))
-                        Text(v, color = PF.dim)
-                    }
-                }
-                Text("You can change these in Settings, under Pen and touch.", color = PF.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                rows.forEach { (k, v) -> GuideRow(k, v) }
+                Text("S Pen Air Actions", color = PF.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+                Text("Hold the side button and wave the S Pen in the air:", color = PF.dim, fontSize = 13.sp)
+                PenActions.ALL.forEach { a -> GuideRow(PenActions.GESTURE_WORDS[a.gesture] ?: a.gesture, a.label) }
+                Text(
+                    "To use them, turn on PartForge in your tablet's Settings, under Advanced features, S Pen, Air actions. " +
+                        "The same actions are on F6 to F12 on a keyboard. You can change pen and touch settings in Settings, under Pen and touch.",
+                    color = PF.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
+                )
             }
         }
     )
+}
+
+@Composable
+private fun GuideRow(k: String, v: String) {
+    Row(Modifier.padding(vertical = 4.dp)) {
+        Text(k, color = PF.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(170.dp))
+        Text(v, color = PF.dim)
+    }
 }

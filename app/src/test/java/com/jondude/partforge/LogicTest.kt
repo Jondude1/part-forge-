@@ -8,6 +8,7 @@ import com.jondude.partforge.coach.Protocol
 import com.jondude.partforge.core.Versions
 import com.jondude.partforge.engine.EngineFiles
 import com.jondude.partforge.engine.TabletSetup
+import com.jondude.partforge.engine.PenActions
 import com.jondude.partforge.measure.Homography
 import com.jondude.partforge.measure.Reference
 import org.json.JSONObject
@@ -211,5 +212,38 @@ class LogicTest {
         assertEquals(1.0, TabletSetup.size(0.5), 1e-9)
         // Every rail tool has a distinct SolidCraft command.
         assertEquals(TabletSetup.TOOLS.size, TabletSetup.TOOLS.map { it.id }.toSet().size)
+    }
+
+    @Test fun penActionsMatchSamsungsSettingsFile() {
+        val res = listOf(File("src/main/res"), File("app/src/main/res")).firstOrNull { it.isDirectory }
+            ?: File(File(System.getProperty("pf.assets") ?: "src/main/assets").parentFile, "res")
+        val xml = File(res, "xml/remote_actions.xml").readText()
+        val strings = File(res, "values/strings.xml").readText()
+        assertTrue(xml.contains("<remote-actions version=\"1.2\""))
+        val actions = Regex("""<action id="([a-z_]+)" label="@string/([a-z_]+)" priority="(\d+)" trigger_key="([A-Z0-9_+]+)">\s*<preference name="gesture" value="([a-z_]+)" />""")
+            .findAll(xml).map { it.groupValues.drop(1) }.toList()
+        assertEquals(PenActions.ALL.size, actions.size)
+        PenActions.ALL.forEachIndexed { i, a ->
+            val (id, label, priority, key, gesture) = actions[i]
+            assertEquals(a.id, id)
+            assertEquals("${i + 1}", priority)
+            assertEquals(a.triggerKey, key)
+            assertEquals(a.gesture, gesture)
+            assertTrue("missing string $label", strings.contains("<string name=\"$label\">${a.label}</string>"))
+            // F1 is key code 131, so Fn is 130 + n.
+            val f = key.substringAfterLast("F").toInt()
+            assertEquals(130 + f, a.keyCode)
+            assertEquals(key.startsWith("SHIFT_LEFT+"), a.shift)
+            assertTrue(a.gesture in PenActions.GESTURE_WORDS)
+            if (a.kind == PenActions.Kind.TOOL) assertTrue(a.command.isNotBlank())
+        }
+        assertEquals(PenActions.ALL.size, PenActions.ALL.map { it.gesture }.toSet().size)
+        assertEquals(PenActions.ALL.size, PenActions.ALL.map { it.keyCode to it.shift }.toSet().size)
+        assertEquals("undo", PenActions.match(136, false)?.id)
+        assertEquals("previous_view", PenActions.match(142, true)?.id)
+        assertNull(PenActions.match(29, false))
+        assertEquals(1, PenActions.stepView(0, 1))
+        assertEquals(PenActions.VIEWS.size - 1, PenActions.stepView(0, -1))
+        assertTrue(TabletSetup.TOOLS.all { it.hint.length > 20 })
     }
 }

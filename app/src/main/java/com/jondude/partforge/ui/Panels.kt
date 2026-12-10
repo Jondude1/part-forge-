@@ -423,7 +423,17 @@ private fun TabletSettings(act: MainActivity) {
             FilterChip(selected = pen == b, onClick = { pen = b; Prefs.penButton = b.name; applyNow() }, label = { Text(b.label) })
         }
     }
-    OutlinedButton(onClick = { act.showGestures.value = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Show the gestures") }
+    Text("S Pen Air Actions", color = PF.text, modifier = Modifier.padding(top = 12.dp))
+    Text(
+        "Hold the S Pen's button and wave it in the air: left to undo, right to redo, up to fit the part, down to cancel a tool, " +
+            "and a circle to turn to the next view. A press finishes a sketch and a double press starts Push/Pull. " +
+            "Turn them on, or change the gestures, in your tablet's Settings under Advanced features, S Pen, Air actions, PartForge.",
+        color = PF.dim, fontSize = 12.sp
+    )
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { act.showGestures.value = true }) { Text("Show the gestures") }
+        OutlinedButton(onClick = { act.showWelcome.value = true }) { Text("Show the welcome") }
+    }
 }
 
 @Composable
