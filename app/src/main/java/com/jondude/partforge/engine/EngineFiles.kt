@@ -88,4 +88,11 @@ object EngineFiles {
      */
     fun prepareIndex(html: String): String =
         dropWasmPreload(html).replace("""if ("serviceWorker" in navigator) {""", "if (false) {")
+
+    /** The asset that serves /pf/[path], or null for a path that would leave assets/pf/. */
+    fun pfAsset(path: String): String? {
+        val p = path.substringBefore('?').substringBefore('#').trimStart('/')
+        if (p.isEmpty() || p.contains('\\') || p.split('/').any { it == ".." || it.isEmpty() }) return null
+        return "pf/$p"
+    }
 }

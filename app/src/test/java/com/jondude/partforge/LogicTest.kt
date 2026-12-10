@@ -179,4 +179,17 @@ class LogicTest {
         assertTrue(page.contains("if (false) { register(); }"))
         assertFalse(page.contains("rel=\"preload\""))
     }
+
+    @Test fun ownPagesResolveToRealAssets() {
+        assertEquals("pf/boot.html", EngineFiles.pfAsset("boot.html"))
+        assertEquals("pf/boot.html", EngineFiles.pfAsset("boot.html?r=auto"))
+        assertNull(EngineFiles.pfAsset("../x"))
+        assertNull(EngineFiles.pfAsset(""))
+        // The boot page and the bridge script must exist where the server looks for them.
+        val assets = listOf(File("src/main/assets"), File("app/src/main/assets")).firstOrNull { it.isDirectory }
+            ?: File(System.getProperty("pf.assets") ?: "src/main/assets")
+        for (page in listOf("boot.html", "host.js")) {
+            assertTrue("missing asset for /pf/$page", File(assets, EngineFiles.pfAsset(page)!!).isFile)
+        }
+    }
 }

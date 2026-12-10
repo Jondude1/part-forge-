@@ -47,9 +47,25 @@ class EngineServer(ctx: Context, private val engineDir: File) {
         WebResourceResponse(mime, enc, 200, "OK", headers + ("Content-Length" to f.length().toString()), stream)
     }
 
+    // PartForge's own pages live in assets/pf/. The loader hands a handler only the part of the path
+    // after /pf/, so AssetsPathHandler would look for them at the top of assets/ and find nothing.
+    private val assets = ctx.assets
+    private val pfHandler = WebViewAssetLoader.PathHandler { path ->
+        val asset = EngineFiles.pfAsset(path)
+        if (asset == null) { Diag.line("not found: /pf/$path"); return@PathHandler notFound() }
+        try {
+            val mime = EngineFiles.mimeOf(asset)
+            val enc = if (mime.startsWith("text/") || mime.endsWith("javascript")) "utf-8" else null
+            WebResourceResponse(mime, enc, 200, "OK", mapOf("Cache-Control" to "no-cache"), assets.open(asset))
+        } catch (e: java.io.IOException) {
+            Diag.line("not found: /pf/$path")
+            notFound()
+        }
+    }
+
     val loader: WebViewAssetLoader = WebViewAssetLoader.Builder()
         .setDomain(HOST)
         .addPathHandler("/engine/", engineHandler)
-        .addPathHandler("/pf/", WebViewAssetLoader.AssetsPathHandler(ctx))
+        .addPathHandler("/pf/", pfHandler)
         .build()
 }
